@@ -857,8 +857,8 @@
 <div id="app">
   <header>
     <!-- Bump by hand when the maths or the display changes; the link lists what changed. -->
-    <a class="version" href="https://github.com/SatanicMechanic/whipcount/pull/31"
-       target="_blank" rel="noopener" title="What changed">v2026.12.25</a>
+    <a class="version" href="https://github.com/SatanicMechanic/whipcount/pull/36"
+       target="_blank" rel="noopener" title="What changed">v2026.12.26</a>
     <div class="header-inner">
       <div class="eyebrow" id="eyebrow"></div>
       <h1>Mavericks <span>&</span> Sycophants</h1>
@@ -894,7 +894,7 @@
     </div>
     <div class="trend-grid" id="trend-grid">
       <p class="trend-ghost">Caucus drift appears once this Congress has held enough
-      party-split votes on legislation: at least 30 inside a trailing window, in three
+      votes on legislation: at least 30 inside a trailing window, in three
       or more weeks.</p>
     </div>
   </div>
@@ -985,23 +985,23 @@
       <ul class="method-list">
         <li>
           <span class="term">How to compare</span>
-          <span>Compare members within the same party and chamber. The majority party chooses which votes are held, and mostly picks ones that unite its own side and split the other, so the minority's scores run higher for reasons that have nothing to do with temperament. Small gaps mean little: one vote moves a typical score by a tenth to a quarter of a point in the House and up to a full point in the Senate, so members a few places apart in the ranking are not reliably different.</span>
+          <span>Compare members within the same party and chamber. The majority party chooses which votes are held, and each caucus faces a different mix of them, so typical scores differ between caucuses for reasons that have nothing to do with any one member's temperament. Small gaps mean little: one vote moves a typical score by up to a fifth of a point in the House and a little over a quarter of a point in the Senate, so members a few places apart in the ranking are not reliably different.</span>
         </li>
         <li>
           <span class="term">What's counted</span>
           <span>Recorded Yea and Nay votes cast during the Congress shown. Scores are cumulative across the whole term, not a rolling window — which is why they barely move week to week. The Caucus drift chart is the exception and uses a trailing window.</span>
         </li>
         <li>
-          <span class="term">Independence score (partisan deviation)</span>
-          <span>On votes on legislation where the two parties split, how often the member voted against the majority of their own party colleagues. The member's own vote is left out of that count, so nobody helps set the line they are measured against. Each vote is weighted by how united those colleagues were, from 1.0 for unanimous down to 0.0 for an even split. “Legislation” means every vote that is not on a nomination, including procedural votes and the election of the Speaker. The unweighted rate is still published in the data as <code>party_unity_pct</code>. As a percentage, this <em>is</em> the Independence score: higher means breaking more often with the majority of their own party. Consensus deviation is reported beside it, not averaged in, because breaking with both parties at once is a different behaviour.</span>
+          <span class="term">Independence score</span>
+          <span>Across every vote on legislation, how often the member voted against the majority of their own party colleagues. The member's own vote is left out of that count, so nobody helps set the line they are measured against. Each vote is weighted by how united those colleagues were, from 1.0 for unanimous down to 0.0 for an even split. “Legislation” means every vote that is not on a nomination, including procedural votes and the election of the Speaker. Higher means breaking more often with the majority of their own party. Two kinds of vote go in, each counted once: those where the parties split, and those where both party majorities agreed and the member voted the other way. Each member's page shows the two rates separately.</span>
         </li>
         <li>
           <span class="term">Nomination deviation</span>
-          <span>The same measure on party-split votes on presidential nominations, which only the Senate holds. It is kept out of the score because who crosses on a nominee depends heavily on which party holds the White House: a senator's rate can swing by dozens of points from one Congress to the next with little change in how they vote on bills.</span>
+          <span>The same measure on votes on presidential nominations, which only the Senate holds. It is kept out of the score because who crosses on a nominee depends heavily on which party holds the White House: a senator's rate can swing by dozens of points from one Congress to the next with little change in how they vote on bills.</span>
         </li>
         <li>
           <span class="term">Consensus deviation</span>
-          <span>On votes where both party majorities agreed, how often the member broke from that bipartisan consensus — each vote weighted by the less united of the two parties, so a consensus both parties barely reached counts for almost nothing. Nomination votes that both parties agreed on are counted here.</span>
+          <span>The part of the score that comes from votes on legislation where both party majorities agreed: how often the member voted against that agreement, weighted like every other vote by how united their own colleagues were. It is listed with the number of votes behind it because the Senate holds far fewer of these than the House.</span>
         </li>
         <li>
           <span class="term">Attendance</span>
@@ -1013,7 +1013,7 @@
         </li>
         <li>
           <span class="term">Who's left out</span>
-          <span>Members with fewer than 30 recorded votes — too few to produce a meaningful score. A member with fewer than 30 party-split votes on legislation is listed without a score for the same reason. A score gets a label only once it rests on about 67 such votes where colleagues were united; before that, one vote can move it further than the bottom band is wide. Also the President, whose announced positions Voteview records as cast votes, and the six non-voting delegates, who are barred from final-passage votes and so can't be ranked against members who aren't. Members who have not voted in the past 60 days keep their row and rank but are not named on the caucus cards.</span>
+          <span>Members with fewer than 30 recorded votes — too few to produce a meaningful score. A member with fewer than 30 votes on legislation is listed without a score for the same reason. A score gets a label only once it rests on about 67 such votes where colleagues were united; before that, one vote can move it further than the bottom band is wide. Also the President, whose announced positions Voteview records as cast votes, and the six non-voting delegates, who are barred from final-passage votes and so can't be ranked against members who aren't. Members who have not voted in the past 60 days keep their row and rank but are not named on the caucus cards.</span>
         </li>
         <li>
           <span class="term">Independents and party switchers</span>

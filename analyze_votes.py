@@ -517,8 +517,10 @@ def is_reconsider_switch(role, rollcall, code, party_pos):
 # "max" is exclusive: a score landing exactly on it takes the next tier up.
 # Everything downstream keys on the id, not the name: history snapshots archive
 # label_dist by tier, so a rename can never desync an old snapshot from a new one.
-# The bottom band is wide on purpose. One vote moves a typical score by 0.1-0.25 points in
-# the House and 0.3-0.9 in the Senate, so a narrower cut relabelled members on one roll call.
+# The bottom band is wide on purpose. One vote moves a typical score by up to 0.2 points in
+# the House and 0.3 in the Senate, so a narrower cut relabelled members on one roll call.
+# History snapshots from before 2026-12-26 used a party-split-only score: their label_dist
+# and averages are not comparable with later ones.
 # History snapshots from before 2026-12-24 carry six label_dist entries, not five.
 # Names all read the same direction — the scale disparages loyalty and credits
 # deviation, so no rung may insult the dissenter ("Loose Cannon" did).
@@ -554,10 +556,10 @@ for icpsr, cast in by_member.items():
     if len(cast) < MIN_VOTES:
         continue
     party = m["caucus"]
-    other = "R" if party == "D" else "D"
 
-    # Each keyed by kind: "partisan" (party-split legislation), "nomination"
-    # (party-split confirmations) or "consensus" (bipartisan, either sort).
+    # Each keyed by kind: legislation is "partisan" (the party majorities opposed each
+    # other) or "consensus" (they agreed); "nomination" is a confirmation vote of
+    # either sort.
     n, broke = Counter(), Counter()          # unweighted
     total, against = Counter(), Counter()    # cohesion-weighted
     dissents = []
@@ -565,18 +567,12 @@ for icpsr, cast in by_member.items():
     for chamber, roll, code in cast:
         key = (chamber, roll)
         info = positions[key]
-        if info["vote_type"] == "consensus":
-            kind = "consensus"
-        else:
-            kind = "nomination" if key in nominations else "partisan"
+        kind = "nomination" if key in nominations else info["vote_type"]
         pos = info[f"{party}_pos"]
         if is_reconsider_switch(LEADERSHIP.get(icpsr), rollcalls.get(key, {}), code, pos):
             continue   # neither for nor against the line: out of the denominator too
         weight = colleague_weight(tally[key][party], code)
         defected = weight > 0 and code != pos
-        if kind == "consensus":
-            # A bipartisan vote only counts as much as its looser party was united.
-            weight = min(weight, info[f"{other}_weight"])
 
         n[kind] += 1
         total[kind] += weight
@@ -601,17 +597,18 @@ for icpsr, cast in by_member.items():
     p_dev, c_dev, n_dev = (against[k] / total[k] if total[k] else None
                            for k in ("partisan", "consensus", "nomination"))
 
-    # The headline score is cohesion-weighted partisan deviation on legislation, alone.
-    # It used to be the mean of that and consensus deviation, but the two are different
-    # behaviors on different scales: consensus deviation runs about twice as large
-    # (119th medians 1.36% vs 0.67%), so the mean mostly tracked it and the
-    # party-discipline signal, the actual subject of the site, contributed little.
-    # Consensus deviation is published beside the score instead of blended into it.
-    # No fallback to c_dev when a member has no partisan votes: scoring them on the
-    # other scale is the same mix in miniature, and 30 consensus-only votes is a
-    # reachable way to clear MIN_VOTES. They go out unscored; the site renders that.
-    # Gate on partisan votes, the score's actual denominator, not on all classified votes.
-    ind = p_dev if n["partisan"] >= MIN_VOTES else None
+    # The headline score pools every vote on legislation, party-split and bipartisan
+    # alike: weight broken over weight cast, each vote weighted by how united the
+    # member's own colleagues were and counted once. It has been two other things.
+    # The mean of the two rates gave the bipartisan votes half the score however few
+    # there were (about 31 units of weight against 340 in the Senate). Party-split
+    # votes alone left out the member who votes No when both parties vote Yes.
+    # The other party's cohesion plays no part: the question is only whether the
+    # member broke with their own side. Nominations stay out (see `nominations`).
+    leg_votes  = n["partisan"] + n["consensus"]
+    leg_weight = total["partisan"] + total["consensus"]
+    ind = ((against["partisan"] + against["consensus"]) / leg_weight
+           if leg_votes >= MIN_VOTES and leg_weight else None)
 
     dissents.sort(key=lambda d: d.get("date", ""), reverse=True)
     dissents_by_member[icpsr] = dissents
@@ -632,10 +629,12 @@ for icpsr, cast in by_member.items():
         # From the published score, not the raw one: 0.4451 rounds to 0.4, but the page
         # rounds the stored 0.45 and prints 0.5.
         "independence_tier":   (independence_tier(pct(ind)) if ind is not None
-                                and total["partisan"] >= MIN_LABEL_WEIGHT else None),
+                                and leg_weight >= MIN_LABEL_WEIGHT else None),
         # party_unity_pct is the one derived rate that stays: the page documents it
         # by name as the unweighted alternative to the score.
         "party_unity_pct":     pct(party_unity),
+        # The score's two parts, weighted as it is. Their votes add up to its denominator.
+        "partisan_deviation_pct": pct(p_dev),
         "partisan_votes":      n["partisan"],
         "consensus_deviation_pct": pct(c_dev),
         "consensus_votes":     n["consensus"],
@@ -683,8 +682,8 @@ summary = {
 
 # ── Caucus drift ───────────────────────────────────────────────────────────────
 # A trailing window, not the season-to-date average: a cumulative figure flattens as
-# votes pile up, so it cannot show a change. Each point pools the caucus's party-split
-# legislative votes, weighted as the score is, over the months before it.
+# votes pile up, so it cannot show a change. Each point pools the caucus's votes on
+# legislation, weighted as the score is, over the months before it.
 TREND_WINDOW_DAYS = 180
 TREND_MIN_ROLLCALLS = 30   # fewer than this in a window is a gap, not a point
 TREND_SERIES = {("House", "D"): "house_dem", ("House", "R"): "house_rep",
@@ -697,7 +696,7 @@ for chamber, roll, icpsr, code in votes:
     key = (chamber, roll)
     info = positions.get(key)
     m = members_all.get(icpsr)
-    if (not info or info["vote_type"] != "partisan" or key in nominations
+    if (not info or key in nominations
             or not m or (chamber, m["caucus"]) not in TREND_SERIES or key not in rollcalls):
         continue
     if is_reconsider_switch(LEADERSHIP.get(icpsr), rollcalls[key], code, info[f"{m['caucus']}_pos"]):
