@@ -46,10 +46,8 @@ globalThis.window = { addEventListener: () => {} };
 globalThis.location = { hash: "" };
 
 const html = fs.readFileSync(path.join(ROOT, "docs", "index.html"), "utf8");
-// Anchored to line starts: the page's prose mentions <script> and <style> inside
-// an HTML comment, and a loose match swallows the stylesheet along with it.
-const src = [...html.matchAll(/^<script>$([\s\S]*?)^<\/script>$/gm)].map(m => m[1]).join("\n")
-              .replace(/init\(\)\.catch\([\s\S]*$/, "");   // don't boot the page
+const app = fs.readFileSync(path.join(ROOT, "docs", "app.js"), "utf8");
+const src = app.replace(/init\(\)\.catch\([\s\S]*$/, "");   // don't boot the page
 const page = await import("data:text/javascript;base64," + Buffer.from(
   src + "\nexport {renderSummaryCards, renderTable, renderTrend, trendPanel, updateSortHeaders, caucusRank, voteUrl, hasLeft};" +
         "\nexport function setCongress(c){ CONGRESS = c; }" +
@@ -237,15 +235,22 @@ document.querySelectorAll = () => [];
 // page would silently lose its fonts rather than fall back to them. GoatCounter
 // is the one deliberate exception, allowlisted in the CSP itself.
 console.log("\nThird-party resources");
-const external = [...html.matchAll(/(?:src|href)="(https?:\/\/[^"]+)"/g)]
+const external = [...(html + app).matchAll(/(?:src|href)="(https?:\/\/[^"]+)"/g)]
   .map(m => m[1])
   .filter(u => !/^https:\/\/voteview\.com/.test(u))   // the data credit in the footer, an <a>
   .filter(u => !/^https:\/\/github\.com\/SatanicMechanic\/whipcount\//.test(u))   // the version's change list, an <a>
   .filter(u => !/^https:\/\/gc\.zgo\.at\//.test(u));  // GoatCounter's counter script
 check("no unexpected third-party resources loaded", external.length === 0, external.join(" "));
 check("every tier has a colour", TIERS.every(t => html.includes(`--s${t.id}:`)));
-check("member page shows the nomination card", html.includes("party-split nomination votes · not in the score"));
+check("member page shows the nomination card", app.includes("party-split nomination votes · not in the score"));
 check("CSP declared",/http-equiv="Content-Security-Policy"/.test(html));
+const scriptSrc = html.match(/content="default-src[^"]*?script-src ([^;"]*)/)?.[1];
+check("script-src has no 'unsafe-inline'", !!scriptSrc && !scriptSrc.includes("'unsafe-inline'"), scriptSrc);
+// From <body> on: the CSP comment in the head mentions tags in prose.
+const scripts = html.slice(html.indexOf("<body")).match(/<script\b[^>]*>/gi) ?? [];
+check("no inline script blocks", scripts.length > 0 && scripts.every(s => /\ssrc=/.test(s)), scripts.join(" "));
+check("cross-origin scripts carry an integrity hash",
+  scripts.filter(s => /\ssrc="http/.test(s)).every(s => /\sintegrity="sha384-[^"]+"/.test(s)), scripts.join(" "));
 check("fonts are served from this repo",
   (html.match(/src: url\(fonts\/[^)]+\.woff2\)/g) || []).length >= 4);
 
