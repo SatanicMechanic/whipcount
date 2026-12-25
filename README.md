@@ -2,8 +2,6 @@
 
 A weekly-updated dashboard scoring every member of Congress on how often they vote against their own party's majority, and against bipartisan consensus.
 
-**Live site:** <https://congressionalindependence.deathbutt.org>
-
 Nothing here is pinned to one Congress. Which one is in scope is derived from the date — the 1st convened in 1789 and each runs two years — so the weekly job rolls itself over on January 3 of every odd year. A Congress convenes weeks before Voteview publishes its first files, so until that data lands the build falls back one Congress and keeps serving the outgoing one, then switches on its own. `VOTES_CONGRESS` pins a specific one for rebuilding an old term; `party_code` is normalised on the way in because older files ship it as a float (`200.0`), which would otherwise leave every member of an older Congress uncaucused and unscored.
 
 ## How scores work
