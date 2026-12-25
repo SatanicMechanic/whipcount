@@ -1,0 +1,104 @@
+{
+  "date": "2026-12-25",
+  "congress": 119,
+  "summary": {
+    "all": {
+      "count": 547,
+      "avg_independence": 1.83,
+      "min_independence": 0.0,
+      "max_independence": 30.94,
+      "avg_missed_pct": 3.51,
+      "label_dist": [
+        390,
+        88,
+        44,
+        10,
+        8
+      ]
+    },
+    "house": {
+      "count": 443,
+      "avg_independence": 1.78,
+      "min_independence": 0.0,
+      "max_independence": 30.19,
+      "avg_missed_pct": 3.58,
+      "label_dist": [
+        315,
+        73,
+        37,
+        8,
+        5
+      ]
+    },
+    "senate": {
+      "count": 104,
+      "avg_independence": 2.08,
+      "min_independence": 0.0,
+      "max_independence": 30.94,
+      "avg_missed_pct": 3.18,
+      "label_dist": [
+        75,
+        15,
+        7,
+        2,
+        3
+      ]
+    },
+    "house_dem": {
+      "count": 220,
+      "avg_independence": 2.18,
+      "min_independence": 0.0,
+      "max_independence": 30.19,
+      "avg_missed_pct": 3.53,
+      "label_dist": [
+        149,
+        33,
+        23,
+        6,
+        5
+      ]
+    },
+    "house_rep": {
+      "count": 223,
+      "avg_independence": 1.38,
+      "min_independence": 0.0,
+      "max_independence": 19.77,
+      "avg_missed_pct": 3.63,
+      "label_dist": [
+        166,
+        40,
+        14,
+        2,
+        0
+      ]
+    },
+    "senate_dem": {
+      "count": 48,
+      "avg_independence": 1.71,
+      "min_independence": 0.0,
+      "max_independence": 16.14,
+      "avg_missed_pct": 3.44,
+      "label_dist": [
+        31,
+        12,
+        3,
+        1,
+        0
+      ]
+    },
+    "senate_rep": {
+      "count": 56,
+      "avg_independence": 2.38,
+      "min_independence": 0.0,
+      "max_independence": 30.94,
+      "avg_missed_pct": 2.97,
+      "label_dist": [
+        44,
+        3,
+        4,
+        1,
+        3
+      ]
+    }
+  }
+}
