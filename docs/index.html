@@ -89,11 +89,10 @@
     /* One per tier id in analyze_votes.py's TIERS — --s{id}. Adding a band means
        adding a colour here; nothing else on the page counts them. */
     --s0: #ff3b3b;
-    --s1: #ff7a30;
-    --s2: #ffb020;
-    --s3: #c8e000;
-    --s4: #60d480;
-    --s5: #30e8c0;
+    --s1: #ffb020;
+    --s2: #c8e000;
+    --s3: #60d480;
+    --s4: #30e8c0;
   }
 
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -144,6 +143,13 @@
     max-width: 1400px;
     margin: 0 auto;
   }
+
+  .version {
+    position: absolute; top: 1rem; right: 2rem;
+    font-family: 'DM Mono', monospace; font-size: .68rem;
+    color: var(--muted); text-decoration: none;
+  }
+  .version:hover { color: var(--accent); text-decoration: underline; }
 
   .eyebrow {
     font-family: 'DM Mono', monospace;
@@ -306,6 +312,13 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+
+  .dist-row-name a { color: inherit; text-decoration: none; }
+  .dist-row-name a:hover { text-decoration: underline; }
+  .card-sub, .card-foot { font-size: .68rem; color: var(--muted); }
+  .card-sub  { margin-bottom: .4rem; }
+  .card-foot { margin-top: .6rem; }
+  .card-sub-low { margin-top: .85rem; }
 
   .dist-row-val {
     font-family: 'DM Mono', monospace;
@@ -815,11 +828,13 @@
   .detail-table-wrap { overflow-x: auto; }
   .detail td { white-space: normal; }
   .detail .td-desc { color: #b0b0c0; max-width: 460px; }
+  .detail .td-desc a { color: var(--text, #e8e8f0); text-decoration: underline; text-underline-offset: 3px; }
+  .detail .td-desc a:hover { color: var(--accent); }
 
   tbody tr.clickable { cursor: pointer; }
 
   /* One breakpoint for the shared 2rem gutter, and the tier names come off the
-     histogram axis — six of them at .6rem are unreadable, the ranges are not. */
+     histogram axis — five of them at .6rem are unreadable, the ranges are not. */
   @media (max-width: 700px) {
     header, .summary, .hist, .trend, .controls, .table-wrap, .table-note, .intro, .detail {
       padding-left: 1rem; padding-right: 1rem;
@@ -839,6 +854,9 @@
 
 <div id="app">
   <header>
+    <!-- Bump by hand when the maths or the display changes; the link lists what changed. -->
+    <a class="version" href="https://github.com/SatanicMechanic/whipcount/commits/main/"
+       target="_blank" rel="noopener" title="What changed">v2026.12.25</a>
     <div class="header-inner">
       <div class="eyebrow" id="eyebrow"></div>
       <h1>Mavericks <span>&</span> Sycophants</h1>
@@ -881,6 +899,12 @@
     <span class="count-pill" id="count-pill"></span>
   </div>
 
+  <p class="table-note">
+    Compare members within the same party and chamber: the majority party picks the
+    votes, which pushes the minority's scores up. Members a few places apart are not
+    reliably different.
+  </p>
+
   <div class="table-wrap">
     <table id="main-table">
       <thead>
@@ -890,11 +914,12 @@
           <th scope="col" data-col="state">State <span class="sort-arrow">↕</span></th>
           <th scope="col" data-col="chamber">Chamber <span class="sort-arrow">↕</span></th>
           <th scope="col" data-col="independence_score" class="num sorted">Independence Score <span class="sort-arrow">↓</span></th>
-          <th scope="col" data-col="missed_pct" class="num">Missed % <span class="sort-arrow">↕</span></th>
           <th scope="col" data-col="independence_tier">Label <span class="sort-arrow">↕</span></th>
           <th scope="col" data-col="consensus_deviation_pct" class="num">Consensus Dev. <span class="sort-arrow">↕</span>
             <span class="th-note">grouped by chamber</span></th>
-          <th scope="col" data-col="partisan_votes" class="num">Partisan Votes <span class="sort-arrow">↕</span></th>
+          <th scope="col" data-col="nomination_deviation_pct" class="num">Nomination Dev. <span class="sort-arrow">↕</span>
+            <span class="th-note">Senate only</span></th>
+          <th scope="col" data-col="missed_pct" class="num">Missed % <span class="sort-arrow">↕</span></th>
         </tr>
       </thead>
       <tbody id="tbody"></tbody>
@@ -902,13 +927,10 @@
   </div>
 
   <p class="table-note">
-    Consensus deviation carries its denominator because the two chambers do not
-    supply comparable ones. Most of the House's bipartisan votes are
-    suspension-of-the-rules bills — the classic noncontroversial passage vote — and it
-    holds roughly three times as many of them as the Senate, whose bucket is mostly
-    cloture motions and motions to proceed that happened to align. A single Senate
-    defection therefore moves the rate about three times as far. Sorting by this column
-    groups the chambers rather than ranking them against each other.
+    Consensus deviation shows how many votes it rests on, because the Senate holds far
+    fewer bipartisan votes than the House and one defection moves a senator's rate
+    several times as far. Sorting by that column groups the chambers rather than
+    ranking them against each other.
   </p>
 
   <div class="hist" id="hist">
@@ -920,8 +942,8 @@
     <div class="hist-x" id="hist-x"></div>
   </div>
 
-  <!-- Present from the start: renderTrend() sets data-state="ready" when the archive
-       qualifies, and until then the ghost below says why there is no chart. -->
+  <!-- Present from the start: renderTrend() sets data-state="ready" when there is
+       enough to draw, and until then the ghost below says why there is no chart. -->
   <div class="trend" id="trend">
     <div class="trend-head">
       <span class="trend-title">Caucus drift</span>
@@ -932,10 +954,9 @@
       </span>
     </div>
     <div class="trend-grid" id="trend-grid">
-      <p class="trend-ghost">Caucus drift appears once the archive covers a term from
-      its start — three or more weekly snapshots, the first within 90 days of the
-      Congress convening, and no gap longer than 45 days. A term the archive only
-      caught the tail of would plot a flat line by construction, so it gets no chart.</p>
+      <p class="trend-ghost">Caucus drift appears once this Congress has held enough
+      party-split votes on legislation: at least 30 inside a trailing window, in three
+      or more weeks.</p>
     </div>
   </div>
   <div class="trend-tip" id="trend-tip"></div>
@@ -944,25 +965,16 @@
     <div class="intro-block">
       <h2>Welcome</h2>
       <p>This site tracks how often members of Congress vote as part of the two-headed
-      Borg. Deviation is applauded in this framing, serving as an indicator of those
-      voting their conscience rather than buckling to the whip.
+      Borg. Deviation is applauded in this framing. The record shows that a member broke
+      with their party, not why: conscience, a tough district and plain tactics all
+      look the same in a vote tally.
       Other scorecards use ostensibly positive labels such as "Party Loyalty" or
       "Ideological Alignment"; we lean hard the other way and give a shout out to those
       who buck the trend. Read the scale upside down and it works as a straight loyalty
       tracker.</p>
-      <p>Most scorecards measure how often a member votes with their party when the two
-      parties disagree. That's useful, but it misses half the picture. When both party
-      leaderships agree, those votes are typically invisible to standard analyses. The
-      consensus deviation score captures how often a member breaks from bipartisan
-      agreement — the moments when the Borg collectively wants a Yea, and someone votes
-      No anyway. It sits beside the Independence score rather than inside it; the two
-      measure different things and the scale would flatter one at the other's expense.</p>
-      <p>Breaking ranks is also not worth the same on every vote. Defecting when your
-      party votes as a bloc is real independence; landing on the losing side of a 50/50
-      party split is not, so partisan deviation is weighted by how united the party was
-      on each vote. That weighted number <em>is</em> the Independence score, and it is
-      unkind: most of Congress sits under 1%, which is to say most of Congress almost
-      never breaks ranks at all. &ldquo;Where everyone lands&rdquo;, above, is the shape of that.</p>
+      <p>The score is unkind: most of Congress sits in the lowest band, which is to say
+      most of Congress almost never breaks ranks at all. How each number is worked
+      out is under Methodology.</p>
     </div>
     <div class="intro-block">
       <h2>Methodology</h2>
@@ -970,20 +982,24 @@
         <summary>Every definition, in full</summary>
       <ul class="method-list">
         <li>
-          <span class="term">What's counted</span>
-          <span>Recorded Yea and Nay votes cast during the Congress shown. Scores are cumulative across the whole term, not a rolling window — which is why they barely move week to week.</span>
+          <span class="term">How to compare</span>
+          <span>Compare members within the same party and chamber. The majority party chooses which votes are held, and mostly picks ones that unite its own side and split the other, so the minority's scores run higher for reasons that have nothing to do with temperament. Small gaps mean little: one vote moves a typical score by a tenth to a quarter of a point in the House and up to a full point in the Senate, so members a few places apart in the ranking are not reliably different.</span>
         </li>
         <li>
-          <span class="term">Partisan deviation</span>
-          <span>On votes where the two parties split, how often the member voted against their own party's majority — each vote weighted by the party's cohesion on it, from 1.0 for a unanimous party down to 0.0 for an even split. The unweighted rate is still published in the data as <code>party_unity_pct</code>.</span>
+          <span class="term">What's counted</span>
+          <span>Recorded Yea and Nay votes cast during the Congress shown. Scores are cumulative across the whole term, not a rolling window — which is why they barely move week to week. The Caucus drift chart is the exception and uses a trailing window.</span>
+        </li>
+        <li>
+          <span class="term">Independence score (partisan deviation)</span>
+          <span>On votes on legislation where the two parties split, how often the member voted against the majority of their own party colleagues. The member's own vote is left out of that count, so nobody helps set the line they are measured against. Each vote is weighted by how united those colleagues were, from 1.0 for unanimous down to 0.0 for an even split. “Legislation” means every vote that is not on a nomination, including procedural votes and the election of the Speaker. The unweighted rate is still published in the data as <code>party_unity_pct</code>. As a percentage, this <em>is</em> the Independence score: higher means breaking more often with the majority of their own party. Consensus deviation is reported beside it, not averaged in, because breaking with both parties at once is a different behaviour.</span>
+        </li>
+        <li>
+          <span class="term">Nomination deviation</span>
+          <span>The same measure on party-split votes on presidential nominations, which only the Senate holds. It is kept out of the score because who crosses on a nominee depends heavily on which party holds the White House: a senator's rate can swing by dozens of points from one Congress to the next with little change in how they vote on bills.</span>
         </li>
         <li>
           <span class="term">Consensus deviation</span>
-          <span>On votes where both party majorities agreed, how often the member broke from that bipartisan consensus. Not weighted.</span>
-        </li>
-        <li>
-          <span class="term">Independence score</span>
-          <span>Weighted partisan deviation, expressed as a percentage. Higher = more independent from leadership. Consensus deviation is <em>not</em> folded in: it runs about six times larger, so averaging the two produced a number that tracked consensus deviation almost perfectly and said little about party discipline. The two are reported side by side instead.</span>
+          <span>On votes where both party majorities agreed, how often the member broke from that bipartisan consensus — each vote weighted by the less united of the two parties, so a consensus both parties barely reached counts for almost nothing. Nomination votes that both parties agreed on are counted here.</span>
         </li>
         <li>
           <span class="term">Attendance</span>
@@ -991,15 +1007,15 @@
         </li>
         <li>
           <span class="term">Party leaders</span>
-          <span>The Speaker plus each party's leader and whip in each chamber are badged, not excluded. They schedule the votes they then vote on, so their loyalty is partly loyalty to an agenda they set themselves. Use the filter to hide or isolate them.</span>
+          <span>The Speaker plus each party's leader and whip in each chamber are badged, not excluded. They schedule the votes they then vote on, so their loyalty is partly loyalty to an agenda they set themselves. One kind of vote is left out for the Senate majority leader: a Nay on a failed cloture motion that the rest of the party supported. Leaders usually switch sides then so the vote can be brought back, which would otherwise count as breaking with their party. Use the filter to hide or isolate leaders.</span>
         </li>
         <li>
           <span class="term">Who's left out</span>
-          <span>Members with fewer than 30 recorded votes — too few to produce a meaningful score. Also the President, whose announced positions Voteview records as cast votes, and the six non-voting delegates, who are barred from final-passage votes and so can't be ranked against members who aren't.</span>
+          <span>Members with fewer than 30 recorded votes — too few to produce a meaningful score. A member with fewer than 30 party-split votes on legislation is listed without a score for the same reason. A score gets a label only once it rests on about 67 such votes where colleagues were united; before that, one vote can move it further than the bottom band is wide. Also the President, whose announced positions Voteview records as cast votes, and the six non-voting delegates, who are barred from final-passage votes and so can't be ranked against members who aren't. Members who have not voted in the past 60 days keep their row and rank but are not named on the caucus cards.</span>
         </li>
         <li>
-          <span class="term">Independents</span>
-          <span>Members displayed as Independent are scored against the caucus they align with. Any independent with no caucus to deviate from is left out.</span>
+          <span class="term">Independents and party switchers</span>
+          <span>Members displayed as Independent are scored against the caucus they align with; one with no caucus is left out. A member who changes party but stays in the same caucus keeps one record. A member who changes caucus has two, each compared with the colleagues they had at the time, and each counts as an entry in the totals. Dates come from the last vote cast before the change.</span>
         </li>
       </ul>
       </details>
@@ -1027,6 +1043,7 @@ function esc(s) {
 // generated from this, so renaming a band is a one-line change in the Python.
 let TIERS = [];
 let allMembers = [];
+let CONGRESS = null;
 let sortCol = "independence_score";
 let sortDir = -1; // -1 = desc
 
@@ -1035,10 +1052,13 @@ function pct(v) {
   return v.toFixed(1) + "%";
 }
 
-// Colours are keyed by tier id in the stylesheet (--s0 … --s5), so nothing here
+// Colours are keyed by tier id in the stylesheet (--s0 … --s4), so nothing here
 // has to know a hex value or a band name.
 const tierColor = id => id == null ? "var(--muted)" : `var(--s${id})`;
 const tierName  = id => (TIERS[id] || {}).name ?? "—";
+// A score without a tier is one resting on too few votes to be named.
+const labelText = m => m && m.independence_score != null && m.independence_tier == null
+  ? "Too few votes" : tierName(m && m.independence_tier);
 
 // "<1%", "1–5%", … derived from the same thresholds that assign the tier.
 const trim = n => String(+n);
@@ -1056,11 +1076,10 @@ const tierOptions = () =>
 
 function renderSummaryCards(summary) {
   const cards = [
-    { key: "all",        label: "All Members",  cls: "all" },
-    { key: "house_dem",  label: "House · Dem",  cls: "dem" },
-    { key: "house_rep",  label: "House · Rep",  cls: "rep" },
-    { key: "senate_dem", label: "Senate · Dem", cls: "dem" },
-    { key: "senate_rep", label: "Senate · Rep", cls: "rep" },
+    { key: "house_dem",  label: "House · Dem",  cls: "dem", chamber: "House",  caucus: "D" },
+    { key: "house_rep",  label: "House · Rep",  cls: "rep", chamber: "House",  caucus: "R" },
+    { key: "senate_dem", label: "Senate · Dem", cls: "dem", chamber: "Senate", caucus: "D" },
+    { key: "senate_rep", label: "Senate · Rep", cls: "rep", chamber: "Senate", caucus: "R" },
   ];
 
   const container = document.getElementById("summary-cards");
@@ -1077,21 +1096,38 @@ function renderSummaryCards(summary) {
       return `<div class="dist-bar-seg" title="${esc(t.name)}: ${count}" style="flex:${count};background:${tierColor(t.id)}"></div>`;
     }).join("");
 
-    const rows = TIERS.map(t => {
-      const count = dist[t.id] || 0;
-      return `
+    // Names, not counts: the histogram already carries the counts. Only labelled
+    // members are named, so a score resting on a handful of votes cannot top a card.
+    const peers = allMembers
+      .filter(m => m.chamber === c.chamber && m.caucus === c.caucus && m.independence_tier != null
+        && !hasLeft(m))
+      .sort((x, y) => y.independence_score - x.independence_score
+        || x.partisan_votes - y.partisan_votes);   // equal scores: more votes is the firmer record
+    const row = m => `
         <div class="dist-row">
-          <div class="dist-row-dot" style="background:${tierColor(t.id)}"></div>
-          <div class="dist-row-name">${esc(t.name)}</div>
-          <div class="dist-row-val">${count}</div>
+          <div class="dist-row-dot" style="background:${tierColor(m.independence_tier)}"></div>
+          <div class="dist-row-name"><a href="#/member/${esc(m.icpsr)}">${esc(m.name)}</a></div>
+          <div class="dist-row-val">${pct(m.independence_score)}</div>
         </div>`;
-    }).join("");
+    const rows = peers.slice(0, 3).map(row).join("");
+    // The bottom of a caucus is usually a tie, so say how many share the last score shown.
+    const low  = peers.length > 3 ? peers.slice(-3).reverse() : [];
+    const more = low.length && peers.filter(m =>
+      m.independence_score === low[2].independence_score).length
+      - low.filter(m => m.independence_score === low[2].independence_score).length;
+    const lows = !low.length ? "" : `
+      <div class="card-sub card-sub-low">Marches in lockstep</div>
+      <div class="dist-rows">${low.map(row).join("")}</div>${more ? `
+      <div class="card-foot">and ${more} more at ${pct(low[2].independence_score)}</div>` : ""}`;
+    const foot = !total || !TIERS[0] ? "" : `
+      <div class="card-foot">${dist[0] || 0} of ${total} rate &ldquo;${esc(TIERS[0].name)}&rdquo;</div>`;
 
     return `
     <div class="card ${c.cls}">
       <div class="card-label">${c.label} <span class="card-count">${total} members</span></div>
       <div class="dist-bar">${barSegs}</div>
-      <div class="dist-rows">${rows}</div>
+      ${rows ? `<div class="card-sub">Breaks ranks most</div>` : ""}
+      <div class="dist-rows">${rows}</div>${lows}${foot}
     </div>`;
   }).join("");
 }
@@ -1137,11 +1173,13 @@ function renderDistribution(rows) {
   const scored = rows.filter(m => m.independence_tier != null);
   const counts = TIERS.map(t => scored.filter(m => m.independence_tier === t.id).length);
   const max = Math.max(...counts, 1);
+  const thin = rows.filter(m => m.independence_score != null && m.independence_tier == null).length;
   const share = i => scored.length ? ` · ${(counts[i] / scored.length * 100).toFixed(0)}%` : "";
 
-  document.getElementById("hist-sub").textContent = scored.length
-    ? `${scored.length} scored members by independence score`
-    : "no scored members";
+  const few = `${thin}${scored.length ? " more" : ""} with too few votes for a label`;
+  document.getElementById("hist-sub").textContent = !thin
+    ? (scored.length ? `${scored.length} scored members by independence score` : "no scored members")
+    : (scored.length ? `${scored.length} labelled members by independence score · ` : "") + few;
 
   const grid = document.getElementById("hist-grid");
   grid.innerHTML = TIERS.map((t, i) => `
@@ -1178,22 +1216,24 @@ function renderTable() {
   }
 
   tbody.innerHTML = rows.map(m => {
-    const tier = m.independence_tier;   // null when a member has no partisan votes
+    const tier = m.independence_tier;   // null without a score, or with too few votes to name one
 
     return `<tr class="clickable" data-icpsr="${esc(m.icpsr)}">
       <td class="td-name"><a href="#/member/${esc(m.icpsr)}">${esc(m.name)}</a>${
-        m.leadership ? `<span class="badge lead-badge">${esc(m.leadership)}</span>` : ""}</td>
+        [m.leadership, m.party_note].filter(Boolean).map(t =>
+          `<span class="badge lead-badge">${esc(t)}</span>`).join("")}</td>
       <td><span class="party-pill party-${esc(m.party)}">${esc(m.party)}</span></td>
       <td class="td-muted">${esc(m.state) || "—"}</td>
       <td class="td-muted">${m.chamber}</td>
       <td class="num"><span class="score-num" style="color:${tierColor(tier)}">${
         pct(m.independence_score)}</span></td>
-      <td class="td-muted num">${pct(m.missed_pct)}</td>
       <td><span class="badge"><i class="badge-dot" style="background:${
-        tierColor(tier)}"></i>${esc(tierName(tier))}</span></td>
+        tierColor(tier)}"></i>${esc(labelText(m))}</span></td>
       <td class="td-muted num">${pct(m.consensus_deviation_pct)}${m.consensus_votes
         ? ` <span class="denom">of ${m.consensus_votes}</span>` : ""}</td>
-      <td class="td-muted num">${m.partisan_votes ?? "—"}</td>
+      <td class="td-muted num">${pct(m.nomination_deviation_pct)}${m.nomination_votes
+        ? ` <span class="denom">of ${m.nomination_votes}</span>` : ""}</td>
+      <td class="td-muted num">${pct(m.missed_pct)}</td>
     </tr>`;
   }).join("");
 }
@@ -1212,6 +1252,35 @@ function updateSortHeaders() {
     else arrow.textContent = "↕";
   });
 }
+
+// A member whose last vote is well behind their chamber's has probably left office.
+// They keep their row, score and rank, but the caucus cards don't hold them up by name.
+const GONE_DAYS = 60;
+function hasLeft(m) {
+  if (!m || !m.last_vote) return false;
+  const latest = allMembers.reduce((d, p) =>
+    p.chamber === m.chamber && p.last_vote > d ? p.last_vote : d, m.last_vote);
+  return Date.parse(latest) - Date.parse(m.last_vote) > GONE_DAYS * 864e5;
+}
+
+// Where a member stands among the colleagues they can fairly be compared with.
+function caucusRank(m) {
+  if (!m || m.independence_score == null) return "";
+  const peers = allMembers.filter(p => p.chamber === m.chamber && p.caucus === m.caucus
+    && p.independence_score != null);
+  const above = peers.filter(p => p.independence_score > m.independence_score).length;
+  const tied  = peers.filter(p => p.independence_score === m.independence_score).length > 1;
+  const who   = `${peers.length} ${m.chamber} ${m.caucus === "D" ? "Democrats" : "Republicans"}`;
+  if (m.independence_score === 0) return `Never broke ranks · last of ${who}`;
+  const n = above + 1, v = n % 100;
+  const nth = n + (["th", "st", "nd", "rd"][(v - 20) % 10] || ["th", "st", "nd", "rd"][v] || "th");
+  return `${tied ? "Tied " : ""}${n === 1 ? (tied ? "most" : "Most") : nth + " most"} independent of ${who}`;
+}
+
+// Voteview's page for one roll call, e.g. RH1190042.
+const voteUrl = v => CONGRESS && v.rollnumber && /^[HS]/.test(v.chamber || "")
+  ? `https://voteview.com/rollcall/R${v.chamber[0]}${String(CONGRESS).padStart(3, "0")}${String(v.rollnumber).padStart(4, "0")}`
+  : null;
 
 async function renderDetail(icpsr) {
   const el   = document.getElementById("detail-view");
@@ -1235,7 +1304,6 @@ async function renderDetail(icpsr) {
   if (stale()) return;
 
   const missed  = d.missed || {};
-  const unw     = idx && idx.party_unity_pct != null ? 100 - idx.party_unity_pct : null;
   const dissents = d.dissents || [];
   // the per-member file caps its list; dissent_count in the index is the true total
   const total = idx && idx.dissent_count != null ? idx.dissent_count : dissents.length;
@@ -1243,7 +1311,9 @@ async function renderDetail(icpsr) {
   const rows = dissents.map(v => `<tr>
       <td class="td-muted">${esc(v.date)}</td>
       <td class="td-muted">${esc(v.bill_number) || "—"}</td>
-      <td class="td-desc">${esc(v.vote_question) || "—"}<div class="stat-note">${esc(v.vote_desc)}</div></td>
+      <td class="td-desc">${voteUrl(v)
+        ? `<a href="${esc(voteUrl(v))}" target="_blank" rel="noopener">${esc(v.vote_question) || "See the vote"}</a>`
+        : esc(v.vote_question) || "—"}<div class="stat-note">${esc(v.vote_desc)}</div></td>
       <td class="td-muted">${esc(v.kind)}</td>
       <td class="td-muted">${esc(v.member_vote)} vs ${esc(v.party_position)}</td>
       <td class="td-muted">${esc(v.vote_result) || "—"}</td>
@@ -1252,35 +1322,39 @@ async function renderDetail(icpsr) {
   el.innerHTML = back + `
     <h2>${esc(d.name)}</h2>
     <div class="detail-sub">${esc(d.party)} · ${esc(d.state)} · ${esc(d.chamber)}${
-      d.leadership ? " · " + esc(d.leadership) : ""} · ICPSR ${esc(d.icpsr)}</div>
+      d.leadership ? " · " + esc(d.leadership) : ""}${
+      d.party_note ? " · " + esc(d.party_note) : ""}${
+      hasLeft(idx) ? " · Last voted " + new Date(idx.last_vote + "T00:00:00Z").toLocaleDateString(
+        "en-US", { month: "short", year: "numeric", timeZone: "UTC" }) : ""}</div>
     <div class="detail-stats">
-      <div class="stat">
-        <div class="card-label">Missed Votes</div>
-        <div class="stat-val">${missed.pct == null ? "—" : pct(missed.pct)}</div>
-        <div class="stat-note">${missed.missed ?? "—"} of ${missed.eligible ?? "—"} eligible</div>
-      </div>
       <div class="stat">
         <div class="card-label">Independence Score</div>
         <div class="stat-val" style="color:${tierColor(idx && idx.independence_tier)}">${
           pct(idx && idx.independence_score)}</div>
         <div class="stat-note"><span class="badge"><i class="badge-dot" style="background:${
-          tierColor(idx && idx.independence_tier)}"></i>${esc(tierName(idx && idx.independence_tier))
-          }</span> cohesion-weighted partisan deviation</div>
-      </div>
-      <div class="stat">
-        <div class="card-label">Partisan Dev. (unweighted)</div>
-        <div class="stat-val">${pct(unw)}</div>
-        <div class="stat-note">100% &minus; party unity</div>
+          tierColor(idx && idx.independence_tier)}"></i>${esc(labelText(idx))
+          }</span> weighted, on ${idx && idx.partisan_votes || "—"} party-split votes on legislation</div>
+        <div class="stat-note">${esc(caucusRank(idx))}</div>
       </div>
       <div class="stat">
         <div class="card-label">Consensus Dev.</div>
         <div class="stat-val">${pct(idx && idx.consensus_deviation_pct)}</div>
         <div class="stat-note">of ${idx && idx.consensus_votes || "—"} bipartisan votes · not in the score</div>
-      </div>
+      </div>${idx && idx.nomination_votes ? `
+      <div class="stat">
+        <div class="card-label">Nomination Dev.</div>
+        <div class="stat-val">${pct(idx.nomination_deviation_pct)}</div>
+        <div class="stat-note">of ${idx.nomination_votes} party-split nomination votes · not in the score</div>
+      </div>` : ""}
       <div class="stat">
         <div class="card-label">Dissenting Votes</div>
         <div class="stat-val">${total}</div>
         <div class="stat-note">${total > dissents.length ? `showing ${dissents.length} most recent` : "most recent first"}</div>
+      </div>
+      <div class="stat">
+        <div class="card-label">Missed Votes</div>
+        <div class="stat-val">${missed.pct == null ? "—" : pct(missed.pct)}</div>
+        <div class="stat-note">${missed.missed ?? "—"} of ${missed.eligible ?? "—"} eligible</div>
       </div>
     </div>
     ${dissents.length ? `<div class="detail-table-wrap"><table>
@@ -1308,99 +1382,47 @@ function route() {
 
 // ── Caucus drift over time ────────────────────────────────────────────────────
 // Small multiples, two series each, rather than one four-series chart: party is
-// the hue, chamber is the panel. Per-member sparklines were measured and
-// rejected — the median member moves 0.02 points week over week, and the only
-// large movers are new arrivals thrashing on a small denominator. The signal is
-// at caucus level, which is all the trimmed snapshots carry.
-// The chart is honest only when the archive covers the term from its start. A
-// cumulative average that had already converged before archiving began is a flat
-// line by construction — that was the whole reason not to plot the 119th. So the
-// gate is coverage, not a Congress number: it switches itself on for the 121st
-// and every one after, and stays off for any term we only caught the tail of.
+// the hue, chamber is the panel. The build computes each point from dated
+// rollcalls over a trailing window, so a change shows up when it happens. An
+// average of season-to-date member scores converges and goes flat.
 const SERIES_KEYS = ["house_dem", "house_rep", "senate_dem", "senate_rep"];
-const TREND_MIN_POINTS   = 3;   // two points is a segment, not a trend
-const TREND_START_DAYS   = 90;  // the 30th rollcall lands ~day 32; this is margin
-const TREND_MAX_GAP_DAYS = 45;  // a longer silence isn't a complete record
-const DAY_MS = 86400000;
+const TREND_MIN_POINTS = 3;   // two points is a segment, not a trend
 
-// A Congress convenes January 3 of its odd year; the 1st in 1789.
-const congressConvened = n => Date.UTC(1789 + 2 * (n - 1), 0, 3);
-
-/** Dates covering `congress` from its start with no long gap, else null. */
-// Snapshot dates are exactly YYYY-MM-DD or the archive is not ours to plot. This
-// is a shape check, not a parse: Date.parse is lenient enough to accept "Jan 1 2026
-// (<img src=x onerror=…>)" — it treats the parens as a comment — and those strings
-// reach innerHTML and attribute values downstream.
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-
-function completeCoverage(dates, congress) {
-  if (dates.length < TREND_MIN_POINTS) return null;
-  if (!dates.every(d => ISO_DATE.test(d))) return null;
-  const t = dates.map(d => Date.parse(d + "T00:00:00Z")).sort((a, b) => a - b);
-  // Every comparison against NaN is false, so one unparseable date walks straight
-  // through both gates below and plots NaN coordinates. Refuse the archive instead.
-  if (t.some(ms => !Number.isFinite(ms))) return null;
-  if ((t[0] - congressConvened(congress)) / DAY_MS > TREND_START_DAYS) return null;
-  for (let i = 1; i < t.length; i++)
-    if ((t[i] - t[i - 1]) / DAY_MS > TREND_MAX_GAP_DAYS) return null;
-  return dates;
-}
-
-async function renderTrend(congress) {
-  let index;
-  try {
-    index = await (await fetch("history/index.json")).json();
-  } catch { return; }             // no archive yet — section stays hidden
-
-  const dates = index.filter(e => e.congress === congress).map(e => e.date).sort();
-  if (dates.length < TREND_MIN_POINTS) return;
-
-  const snaps = (await Promise.all(dates.map(d =>
-    fetch(`history/${d}.json`).then(r => r.json()).catch(() => null)
-  ))).filter(Boolean);
-
-  // Coverage is judged on snapshots that actually scored somebody: the first
-  // weeks of a term archive fine but hold no values, and a run that failed
-  // leaves no snapshot at all.
-  const scored = snaps
-    .filter(s => SERIES_KEYS.some(k => typeof (s.summary?.[k] || {}).avg_independence === "number"))
-    .map(s => s.date);
-  if (!completeCoverage(scored, congress)) return;
-
+function renderTrend(trend) {
+  const points = trend?.points ?? [];
+  // One y scale for both panels, so the same height means the same rate in each.
+  const top = Math.max(0, ...points.flatMap(p =>
+    ["house_dem", "house_rep", "senate_dem", "senate_rep"].map(k => p[k] ?? 0)));
   const panels = [
     { title: "House",  d: "house_dem",  r: "house_rep"  },
     { title: "Senate", d: "senate_dem", r: "senate_rep" },
-  ].map(p => trendPanel(p, snaps)).filter(Boolean);
+  ].map(p => trendPanel(p, points, top)).filter(Boolean);
   if (!panels.length) return;
-
-  // Count plotted points, not snapshots fetched: the first weeks of a Congress
-  // archive fine but score nobody, and those snapshots carry no series values.
-  const plotted = new Set(SERIES_KEYS.flatMap(k => seriesPoints(snaps, k).map(p => p.date))).size;
 
   document.getElementById("trend-grid").innerHTML = panels.join("");
   document.getElementById("trend-sub").textContent =
-    `Average independence score by caucus · ${plotted} weekly snapshots`;
+    `Caucus defection on party-split legislation · trailing ${trend.window_days} days`;
   document.getElementById("trend").dataset.state = "ready";
   wireTrendHover();
 }
 
-// A snapshot taken before anyone cleared MIN_VOTES has {} for every group, so
-// every point is optional. A series needs two real points to be a line at all.
-function seriesPoints(snaps, key) {
-  return snaps
-    .map(s => ({ date: s.date, v: (s.summary?.[key] || {}).avg_independence }))
-    .filter(p => typeof p.v === "number");
-}
+// null means the window held too few rollcalls to have a rate.
+const seriesPoints = (points, key) => points.map(p => ({ date: p.date, v: p[key] ?? null }));
+const rated = pts => pts.filter(p => p.v != null);
 
-function trendPanel({ title, d, r }, snaps) {
-  const dem = seriesPoints(snaps, d), rep = seriesPoints(snaps, r);
-  if (dem.length < 2 && rep.length < 2) return null;
+function trendPanel({ title, d, r }, points, top = 0) {
+  const has = p => p[d] != null || p[r] != null;
+  const first = points.findIndex(has);
+  const span = first < 0 ? [] : points.slice(first, points.findLastIndex(has) + 1);
+  const demAll = seriesPoints(span, d), repAll = seriesPoints(span, r);
+  const dem = rated(demAll), rep = rated(repAll);
+  if (dem.length < TREND_MIN_POINTS && rep.length < TREND_MIN_POINTS) return null;
 
   const W = 360, H = 170, P = { t: 12, r: 46, b: 24, l: 32 };
   const all  = [...dem, ...rep];
   const tOf  = p => Date.parse(p.date);
   const t0   = Math.min(...all.map(tOf)), t1 = Math.max(...all.map(tOf));
-  const ymax = Math.max(1, Math.ceil(Math.max(...all.map(p => p.v)) * 1.15));
+  const ymax = Math.max(1, Math.ceil(Math.max(top, ...all.map(p => p.v)) * 1.15));
   // Zero baseline: these are percentages where 0 is meaningful, and the caucuses
   // differ enough that suppressing it would invent drama out of half a point.
   const x = p => P.l + (t1 === t0 ? 0 : (tOf(p) - t0) / (t1 - t0)) * (W - P.l - P.r);
@@ -1408,7 +1430,7 @@ function trendPanel({ title, d, r }, snaps) {
 
   const ticks = [0, ymax / 2, ymax].map(v => `
     <line class="gridline" x1="${P.l}" y1="${y(v).toFixed(1)}" x2="${W - P.r}" y2="${y(v).toFixed(1)}"/>
-    <text class="axis-lbl" x="${P.l - 6}" y="${(y(v) + 3).toFixed(1)}" text-anchor="end">${v % 1 ? v.toFixed(1) : v}</text>`
+    <text class="axis-lbl" x="${P.l - 6}" y="${(y(v) + 3).toFixed(1)}" text-anchor="end">${v % 1 ? v.toFixed(1) : v}%</text>`
   ).join("");
 
   // Direct labels ride the line ends. When the two caucus averages converge the
@@ -1421,19 +1443,25 @@ function trendPanel({ title, d, r }, snaps) {
     [offD, offR] = yd <= yr ? [-push, push] : [push, -push];
   }
 
-  const line = (pts, color, off) => {
+  const line = (all, color, off) => {
+    const pts = rated(all);
     if (pts.length < 2) return "";
-    const path = pts.map((p, i) => `${i ? "L" : "M"}${x(p).toFixed(1)},${y(p.v).toFixed(1)}`).join("");
+    // Lift the pen over an unrated window rather than bridging it. A point with
+    // no rated neighbour gets "h0", which the round linecap paints as a dot.
+    const path = all.map((p, i) => {
+      if (p.v == null) return "";
+      const joined = all[i - 1]?.v != null;
+      const alone = !joined && all[i + 1]?.v == null;
+      return `${joined ? "L" : "M"}${x(p).toFixed(1)},${y(p.v).toFixed(1)}${alone ? "h0" : ""}`;
+    }).join("");
     const last = pts[pts.length - 1];
     return `<path class="series" d="${path}" stroke="${color}"/>
       <circle class="end-dot" cx="${x(last).toFixed(1)}" cy="${y(last.v).toFixed(1)}" r="4" fill="${color}"/>
       <text class="end-lbl" x="${(x(last) + 9).toFixed(1)}" y="${(y(last.v) + 3.5 + off).toFixed(1)}">${last.v.toFixed(1)}</text>`;
   };
 
-  // Label the same domain used for positioning (t0/t1 from scored points),
-  // not the raw snapshot list, which can include unscored dates at either end.
   const fmtMs = ms => new Date(ms).toLocaleDateString("en-US",
-    { month: "short", day: "numeric", timeZone: "UTC" });
+    { month: "short", year: "numeric", timeZone: "UTC" });
   const xLabels = [t0, t1].map((ms, i) => `
     <text class="axis-lbl" x="${i ? W - P.r : P.l}" y="${H - P.b + 14}"
           text-anchor="${i ? "end" : "start"}">${fmtMs(ms)}</text>`).join("");
@@ -1441,12 +1469,12 @@ function trendPanel({ title, d, r }, snaps) {
   return `<div class="trend-panel">
     <h4>${title}</h4>
     <svg viewBox="0 0 ${W} ${H}" role="img"
-         aria-label="${title} average independence score by caucus over time"
+         aria-label="${title} party defection rate by caucus over time"
          data-dem="${esc(JSON.stringify(dem))}" data-rep="${esc(JSON.stringify(rep))}"
          data-geom="${esc(JSON.stringify({ W, H, P, t0, t1, ymax }))}">
       ${ticks}${xLabels}
       <line class="crosshair" y1="${P.t}" y2="${H - P.b}"/>
-      ${line(dem, "var(--dem-line)", offD)}${line(rep, "var(--rep-line)", offR)}
+      ${line(demAll, "var(--dem-line)", offD)}${line(repAll, "var(--rep-line)", offR)}
       <rect class="hit" x="${P.l}" y="${P.t}" width="${W - P.l - P.r}" height="${H - P.t - P.b}"/>
     </svg>
     ${trendTable(dem, rep)}
@@ -1515,6 +1543,7 @@ async function init() {
   const data = await res.json();
 
   allMembers = data.members;
+  CONGRESS = data.congress;
   TIERS = data.tiers;
 
   // Options come from the tier table for the same reason the legend does: one
@@ -1532,9 +1561,8 @@ async function init() {
 
   renderSummaryCards(data.summary);
   renderTable();
-  // Never let the trend block the page: it fetches the history archive, which
-  // may not exist yet, and it is the one section that is allowed to be absent.
-  renderTrend(data.congress).catch(err => console.warn("trend skipped:", err));
+  // Never let the trend block the page: it is the one section allowed to be absent.
+  try { renderTrend(data.trend); } catch (err) { console.warn("trend skipped:", err); }
   route();
   window.addEventListener("hashchange", route);
 

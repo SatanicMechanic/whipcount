@@ -13,7 +13,8 @@ import json
 import os
 import re
 from collections import Counter, defaultdict
-from datetime import datetime, timedelta, timezone
+from contextlib import suppress
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 # ── Config ─────────────────────────────────────────────────────────────────────
@@ -42,6 +43,10 @@ CONGRESS = int(os.environ.get("VOTES_CONGRESS") or congress_on(datetime.now(time
 PINNED = bool(os.environ.get("VOTES_CONGRESS"))
 
 MIN_VOTES = 30       # exclude members with fewer than this many classified votes
+# A label needs this much cohesion weight behind the score, about 67 votes on which the
+# member's colleagues were united. With less, one vote can move them further than the
+# bottom band is wide (100 / 67 = 1.5).
+MIN_LABEL_WEIGHT = 67
 MAX_DISSENTS = 500   # per-member detail file cap
 
 # ── Download ───────────────────────────────────────────────────────────────────
@@ -94,7 +99,7 @@ else:
 # being counted, and the index would just be quietly wrong. Check both, write
 # anything unexpected to the drift report, and let CI open an issue from it.
 REQUIRED_COLUMNS = {
-    "members":   {"icpsr", "chamber", "state_abbrev", "party_code", "bioname"},
+    "members":   {"icpsr", "chamber", "state_abbrev", "party_code", "bioname", "bioguide_id"},
     "votes":     {"icpsr", "chamber", "rollnumber", "cast_code"},
     "rollcalls": {"chamber", "rollnumber", "date", "bill_number",
                   "vote_question", "vote_desc", "vote_result"},
@@ -168,17 +173,17 @@ def read_csv(name, kind):
     return rows
 
 # ── Members ────────────────────────────────────────────────────────────────────
-# 100=D, 200=R, 328=Independent. Only Sanders and King caucus with the Democrats;
-# any other 328 (e.g. a mid-congress party switcher) gets no caucus and is unscored.
+# 100=D, 200=R, 328=Independent. Voteview records a member's party, not the caucus they
+# sit with, so everyone outside the two parties needs a line here: "D", "R", or None once
+# confirmed to sit with neither. Until then they are reported and left unscored. For the
+# House, clerk.house.gov/xml/lists/MemberData.xml has a <caucus> field.
 CAUCUS        = {"100": "D", "200": "R"}
 DISPLAY_PARTY = {"100": "D", "200": "R", "328": "I"}
-DEM_CAUCUSING_INDEPENDENTS = {29147, 41300}  # Sanders (VT), King (ME)
-
-# Unmapped members we've already looked at and accepted as unscorable. Voteview
-# gives a mid-term party switcher a second row under a 9xxxx ICPSR, so 92336 is
-# Kiley's post-switch stint alongside his ordinary 22336 row. Listed here only to
-# keep the weekly drift report quiet; anyone not listed gets reported once.
-ACCEPTED_UNSCORED = {92336}
+INDEPENDENT_CAUCUS = {
+    29147: "D",   # Sanders (VT)
+    41300: "D",   # King (ME)
+    92336: "R",   # Kiley (CA), after leaving the party in March 2026
+}
 
 # Non-voting delegates. They are barred from final-passage votes, so their
 # record is a Committee-of-the-Whole subset — tens of votes against a chamber
@@ -237,7 +242,7 @@ for ch in ("H", "S"):
         icpsr = as_int(m["icpsr"], "members.icpsr", m["bioname"])
         if icpsr is None:
             continue
-        m["caucus"] = "D" if icpsr in DEM_CAUCUSING_INDEPENDENTS else CAUCUS.get(m["party_code"], "O")
+        m["caucus"] = INDEPENDENT_CAUCUS.get(icpsr, CAUCUS.get(m["party_code"])) or "O"
         m["display_party"] = DISPLAY_PARTY.get(m["party_code"], "O")
         members_all[icpsr] = m
 
@@ -318,9 +323,18 @@ for (icpsr, chamber), (first, last) in span.items():
     missed[icpsr] += held - cast_count[(icpsr, chamber)]
 
 # ── Rollcall context ───────────────────────────────────────────────────────────
+# Confirmation votes are scored apart from legislation: whether one counts as breaking
+# ranks depends on who holds the White House more than on the senator. A nomination is
+# a PN bill_number, or the resolution that takes a batch of them up en bloc.
+EN_BLOC_NOMINATIONS = ("An executive resolution authorizing the en bloc consideration "
+                       "in Executive Session")
+nominations = set()   # (chamber, rollnumber)
 rollcalls = {}
 for ch in ("H", "S"):
     for r in read_csv(f"{ch}{CONGRESS}_rollcalls.csv", "rollcalls"):
+        if None in r.values():   # a short row: DictReader fills the missing cells with None
+            note_drift("rollcalls row", f"rollcalls: truncated row ({ch} {r['rollnumber']!r})")
+            r = {k: v or "" for k, v in r.items()}
         roll = as_int(r["rollnumber"], "rollcalls.rollnumber",
                       f"{r['chamber']} {r['rollnumber']!r}")
         if roll is None:
@@ -333,6 +347,12 @@ for ch in ("H", "S"):
             note_drift(("rollcalls chamber", r["chamber"]),
                        f"rollcalls: unrecognised chamber {r['chamber']!r} "
                        f"(e.g. rollcall {roll}) — dissents lose their bill context")
+        if r["bill_number"].startswith("PN") or r["vote_desc"].startswith(EN_BLOC_NOMINATIONS):
+            nominations.add((r["chamber"], roll))
+        elif r["vote_question"] == "On the Nomination":
+            note_drift("nomination",
+                       f"rollcalls: {r['chamber']} {roll} is a nomination vote whose bill_number "
+                       f"{r['bill_number']!r} is not PN — nominations may be leaking into the score")
         rollcalls[(r["chamber"], roll)] = {
             "date": r["date"],
             "bill_number": r["bill_number"],
@@ -340,6 +360,57 @@ for ch in ("H", "S"):
             "vote_desc": r["vote_desc"][:240],
             "vote_result": r["vote_result"],
         }
+
+# ── Party switchers ────────────────────────────────────────────────────────────
+# Voteview gives a member who changes party a second row, under a new ICPSR, with the
+# same bioguide_id. Staying in the same caucus makes it one record, since the colleagues
+# they are compared with haven't changed. Changing caucus keeps two, each measured
+# against the colleagues of the time.
+def vote_days(icpsr):
+    """Dates this ICPSR cast a vote, oldest first; unreadable ones are skipped."""
+    days = []
+    for chamber, roll, who, _ in votes:
+        if who == icpsr:
+            with suppress(KeyError, ValueError):
+                days.append(date.fromisoformat(rollcalls[(chamber, roll)]["date"]))
+    return sorted(days)
+
+stints = defaultdict(list)   # bioguide_id -> ICPSRs
+for icpsr, m in members_all.items():
+    if m["bioguide_id"]:
+        stints[m["bioguide_id"]].append(icpsr)
+
+for ids in (i for i in stints.values() if len(i) > 1):
+    days = {i: vote_days(i) for i in ids}
+    ids.sort(key=lambda i: days[i][0] if days[i] else date.max)   # no votes yet: newest
+    current = ids[0]
+    for later in ids[1:]:
+        old, new = members_all[current], members_all[later]
+        last = f"{days[current][-1]:%b %Y}" if days[current] else ""
+        until = f" until {last}" if last else ""
+        if old["caucus"] == new["caucus"] and new["caucus"] in ("D", "R"):
+            # Merged under the first ICPSR, so links to the member keep working.
+            votes = [(ch, roll, current if who == later else who, code)
+                     for ch, roll, who, code in votes]
+            eligible[current] += eligible.pop(later, 0)
+            missed[current] += missed.pop(later, 0)
+            old["party_note"] = f"Was {old['display_party']}{until}"
+            old["display_party"], old["chamber"] = new["display_party"], new["chamber"]
+            days[current] += days[later]
+            del members_all[later]
+        else:
+            then = f"then {new['display_party']}"
+            old["party_note"] = f"Until {last} · {then}" if last else f"Earlier · {then}"
+            new["party_note"] = f"Was {old['display_party']}{until}"
+            current = later
+
+# Each member's latest Yea or Nay, taken after the merge above so a switcher has one.
+# The page uses it to keep members who have left off the caucus cards.
+last_vote = {}
+for chamber, roll, who, _ in votes:
+    held = rollcalls.get((chamber, roll), {}).get("date") or ""
+    if held > last_vote.get(who, ""):
+        last_vote[who] = held
 
 # ── Speaker, derived from the floor ────────────────────────────────────────────
 # The Speaker is the one leadership post decided by a recorded vote, so Voteview
@@ -378,8 +449,17 @@ for chamber, roll, icpsr, code in votes:
         tally[(chamber, roll)][m["caucus"]][code] += 1
 
 # rollcall -> {"D_pos","R_pos","D_weight","R_weight","vote_type"}
+# These whole-caucus figures classify the rollcall; each member is then judged against
+# their colleagues alone (colleague_weight below).
 positions = {}
 for key, parties in tally.items():
+    # A Senate vote with neither a bill number nor a question (or no rollcall row at
+    # all) may be a nomination we can't recognise: leave it out rather than score it.
+    row = rollcalls.get(key, {})
+    if key[0] == "Senate" and not (row.get("bill_number") or row.get("vote_question")):
+        note_drift("unidentified rollcall", f"rollcalls: Senate {key[1]} has votes but no bill "
+                                            "number or question — left out of every score")
+        continue
     info = {}
     for p, counts in parties.items():
         if not counts:
@@ -399,10 +479,35 @@ for key, parties in tally.items():
     tied = info["D_weight"] == 0.0 or info["R_weight"] == 0.0
     info["vote_type"] = ("partisan" if tied or info["D_pos"] != info["R_pos"]
                          else "consensus")
-    # A bipartisan vote only counts as much as its looser party was united: 51/49 in
-    # both caucuses is barely consensus, so it gets ~0 weight, like the partisan side.
-    info["cons_weight"] = min(info["D_weight"], info["R_weight"])
     positions[key] = info
+
+def colleague_weight(counts, code):
+    """Cohesion of the rest of the caucus, leaving this member's own vote out.
+
+    0.0 means there was no line to break: the caucus, or everyone else in it, split
+    evenly. Dropping one vote can tie a majority but never reverse it, so the caucus
+    position itself needs no recomputing."""
+    yea, nay = counts[1] - (code == 1), counts[6] - (code == 6)
+    if counts[1] == counts[6] or yea == nay:
+        return 0.0
+    return abs(yea - nay) / (yea + nay)
+
+def is_reconsider_switch(role, rollcall, code, party_pos):
+    """True when a leader's vote is a procedural switch, not a break with the party.
+
+    When cloture fails, a Senate majority leader usually changes to Nay, because only
+    a senator on the winning side may move to reconsider. Voteview records the Nay and
+    not the motive, so this is a rule, not a finding about any one vote.
+
+    role      LEADERSHIP.get(icpsr): "Majority Leader", "Minority Whip", ... or None
+    rollcall  {"vote_question": "On Cloture on the Motion to Proceed",
+               "vote_result": "Cloture on the Motion to Proceed Rejected", ...} or {}
+    code      the member's vote, 1 = Yea, 6 = Nay
+    party_pos the caucus majority's vote, same coding
+    """
+    return (role == "Majority Leader" and code == 6 and party_pos == 1
+            and "Cloture" in rollcall.get("vote_question", "")
+            and "Rejected" in rollcall.get("vote_result", ""))
 
 # ── Score bands ────────────────────────────────────────────────────────────────
 # The one place the bands are defined. It ships in data.json as "tiers", and the
@@ -412,23 +517,21 @@ for key, parties in tally.items():
 # "max" is exclusive: a score landing exactly on it takes the next tier up.
 # Everything downstream keys on the id, not the name: history snapshots archive
 # label_dist by tier, so a rename can never desync an old snapshot from a new one.
-# Cuts measured against the 117th, 118th and 119th: every band is occupied in all
-# three, the top stays a genuine rarity (5-7 members), and the most loyal band is
-# still the largest so the pile-up at zero remains the finding. The old cuts were
-# calibrated for the blended score and left ~90% of Congress in two bands.
+# The bottom band is wide on purpose. One vote moves a typical score by 0.1-0.25 points in
+# the House and 0.3-0.9 in the Senate, so a narrower cut relabelled members on one roll call.
+# History snapshots from before 2026-12-24 carry six label_dist entries, not five.
 # Names all read the same direction — the scale disparages loyalty and credits
 # deviation, so no rung may insult the dissenter ("Loose Cannon" did).
 TIERS = [
-    {"id": 0, "max": 0.5,  "name": "Mindless Drone"},
-    {"id": 1, "max": 1.5,  "name": "Bobblehead"},
-    {"id": 2, "max": 4.0,  "name": "Squeaky Wheel"},
-    {"id": 3, "max": 8.0,  "name": "Free Agent"},
-    {"id": 4, "max": 20.0, "name": "Heretic"},
-    {"id": 5, "max": None, "name": "Lone Wolf"},
+    {"id": 0, "max": 1.5,  "name": "Mindless Drone"},
+    {"id": 1, "max": 4.0,  "name": "Squeaky Wheel"},
+    {"id": 2, "max": 8.0,  "name": "Free Agent"},
+    {"id": 3, "max": 20.0, "name": "Heretic"},
+    {"id": 4, "max": None, "name": "Lone Wolf"},
 ]
 
 def independence_tier(score_pct):
-    s = round(score_pct, 2)   # round first: the label must agree with the number shown
+    s = round(score_pct, 1)   # one decimal, as the page prints it: the label must agree with the number shown
     for t in TIERS:
         if t["max"] is None or s < t["max"]:
             return t["id"]
@@ -451,38 +554,40 @@ for icpsr, cast in by_member.items():
     if len(cast) < MIN_VOTES:
         continue
     party = m["caucus"]
+    other = "R" if party == "D" else "D"
 
-    n_part = n_defect = 0          # unweighted partisan (party_unity_pct, back-compat)
-    w_total = w_defect = 0.0       # cohesion-weighted partisan
-    n_cons = 0
-    c_total = c_defect = 0.0       # cohesion-weighted consensus
+    # Each keyed by kind: "partisan" (party-split legislation), "nomination"
+    # (party-split confirmations) or "consensus" (bipartisan, either sort).
+    n, broke = Counter(), Counter()          # unweighted
+    total, against = Counter(), Counter()    # cohesion-weighted
     dissents = []
 
     for chamber, roll, code in cast:
-        info = positions[(chamber, roll)]
-        partisan = info["vote_type"] == "partisan"
-        pos = info[f"{party}_pos"] if partisan else info["D_pos"]
-        weight = info[f"{party}_weight"] if partisan else info["cons_weight"]
-        defected = code != pos
-
-        if partisan:
-            n_part += 1
-            w_total += weight
-            if defected:
-                n_defect += 1
-                w_defect += weight
+        key = (chamber, roll)
+        info = positions[key]
+        if info["vote_type"] == "consensus":
+            kind = "consensus"
         else:
-            n_cons += 1
-            c_total += weight
-            if defected:
-                c_defect += weight
+            kind = "nomination" if key in nominations else "partisan"
+        pos = info[f"{party}_pos"]
+        if is_reconsider_switch(LEADERSHIP.get(icpsr), rollcalls.get(key, {}), code, pos):
+            continue   # neither for nor against the line: out of the denominator too
+        weight = colleague_weight(tally[key][party], code)
+        defected = weight > 0 and code != pos
+        if kind == "consensus":
+            # A bipartisan vote only counts as much as its looser party was united.
+            weight = min(weight, info[f"{other}_weight"])
 
+        n[kind] += 1
+        total[kind] += weight
         if defected:
+            broke[kind] += 1
+            against[kind] += weight
             dissents.append({
                 **rollcalls.get((chamber, roll), {}),
                 "chamber": chamber,
                 "rollnumber": roll,
-                "kind": "partisan" if partisan else "consensus",
+                "kind": kind,
                 "member_vote": "Yea" if code == 1 else "Nay",
                 "party_position": "Yea" if pos == 1 else "Nay",
                 # Not rendered, deliberately kept: it is the per-vote audit trail for
@@ -492,21 +597,21 @@ for icpsr, cast in by_member.items():
                 "weight": round(weight, 4),
             })
 
-    party_unity = 1 - n_defect / n_part if n_part else None
-    p_dev = w_defect / w_total if w_total else None
-    c_dev = c_defect / c_total if c_total else None
+    party_unity = 1 - broke["partisan"] / n["partisan"] if n["partisan"] else None
+    p_dev, c_dev, n_dev = (against[k] / total[k] if total[k] else None
+                           for k in ("partisan", "consensus", "nomination"))
 
-    # The headline score is cohesion-weighted partisan deviation alone. It used to be
-    # the mean of that and consensus deviation, but the two are not the same behavior
-    # and do not share a scale: consensus deviation runs ~6x larger unweighted, ~2x weighted (median 3.5% / 1.3% vs
-    # 0.6%), so the mean tracked it at r=0.96 and the party-discipline signal — the
-    # actual subject of the site — contributed almost nothing. Consensus deviation is
-    # published beside the score instead of blended into it.
+    # The headline score is cohesion-weighted partisan deviation on legislation, alone.
+    # It used to be the mean of that and consensus deviation, but the two are different
+    # behaviors on different scales: consensus deviation runs about twice as large
+    # (119th medians 1.36% vs 0.67%), so the mean mostly tracked it and the
+    # party-discipline signal, the actual subject of the site, contributed little.
+    # Consensus deviation is published beside the score instead of blended into it.
     # No fallback to c_dev when a member has no partisan votes: scoring them on the
     # other scale is the same mix in miniature, and 30 consensus-only votes is a
     # reachable way to clear MIN_VOTES. They go out unscored; the site renders that.
     # Gate on partisan votes, the score's actual denominator, not on all classified votes.
-    ind = p_dev if n_part >= MIN_VOTES else None
+    ind = p_dev if n["partisan"] >= MIN_VOTES else None
 
     dissents.sort(key=lambda d: d.get("date", ""), reverse=True)
     dissents_by_member[icpsr] = dissents
@@ -519,21 +624,28 @@ for icpsr, cast in by_member.items():
         "state":               m["state_abbrev"],
         "chamber":             m["chamber"],
         "leadership":          LEADERSHIP.get(icpsr),
+        "party_note":          m.get("party_note"),
         "independence_score":  pct(ind),
         # The id only: "tiers" is three lines up in the same file, so the name is a
         # local join, and a stored copy of a derived value is the thing this index
         # deliberately does not publish.
-        "independence_tier":   independence_tier(ind * 100) if ind is not None else None,
+        # From the published score, not the raw one: 0.4451 rounds to 0.4, but the page
+        # rounds the stored 0.45 and prints 0.5.
+        "independence_tier":   (independence_tier(pct(ind)) if ind is not None
+                                and total["partisan"] >= MIN_LABEL_WEIGHT else None),
         # party_unity_pct is the one derived rate that stays: the page documents it
         # by name as the unweighted alternative to the score.
         "party_unity_pct":     pct(party_unity),
-        "partisan_votes":      n_part,
+        "partisan_votes":      n["partisan"],
         "consensus_deviation_pct": pct(c_dev),
-        "consensus_votes":     n_cons,
+        "consensus_votes":     n["consensus"],
+        "nomination_deviation_pct": pct(n_dev),
+        "nomination_votes":    n["nomination"],
         "eligible_votes":      eligible[icpsr],
         "missed_votes":        missed[icpsr],
         "missed_pct":          pct(missed[icpsr] / eligible[icpsr]) if eligible[icpsr] else None,
         "dissent_count":       len(dissents),
+        "last_vote":           last_vote.get(icpsr),
     })
 
 members = sorted(records, key=lambda r: (r["chamber"], r["party"], r["name"]))
@@ -569,6 +681,58 @@ summary = {
     "senate_rep":     group_stats([r for r in members if r["chamber"] == "Senate" and r["caucus"] == "R"]),
 }
 
+# ── Caucus drift ───────────────────────────────────────────────────────────────
+# A trailing window, not the season-to-date average: a cumulative figure flattens as
+# votes pile up, so it cannot show a change. Each point pools the caucus's party-split
+# legislative votes, weighted as the score is, over the months before it.
+TREND_WINDOW_DAYS = 180
+TREND_MIN_ROLLCALLS = 30   # fewer than this in a window is a gap, not a point
+TREND_SERIES = {("House", "D"): "house_dem", ("House", "R"): "house_rep",
+                ("Senate", "D"): "senate_dem", ("Senate", "R"): "senate_rep"}
+
+# series -> rollcall -> [date, weight, weight broken]. Keyed by the chamber the vote was
+# cast in, so a member who moved mid-term counts where they sat at the time.
+pooled = {name: {} for name in TREND_SERIES.values()}
+for chamber, roll, icpsr, code in votes:
+    key = (chamber, roll)
+    info = positions.get(key)
+    m = members_all.get(icpsr)
+    if (not info or info["vote_type"] != "partisan" or key in nominations
+            or not m or (chamber, m["caucus"]) not in TREND_SERIES or key not in rollcalls):
+        continue
+    if is_reconsider_switch(LEADERSHIP.get(icpsr), rollcalls[key], code, info[f"{m['caucus']}_pos"]):
+        continue
+    try:
+        held = date.fromisoformat(rollcalls[key]["date"])
+    except ValueError:
+        held = None
+    if not held or congress_on(held) != CONGRESS:   # one mistyped year would add centuries of points
+        note_drift("rollcall date", f"rollcalls: {chamber} {roll} has a date outside this Congress "
+                                    f"{rollcalls[key]['date']!r} — left out of the trend")
+        continue
+    weight = colleague_weight(tally[key][m["caucus"]], code)
+    cell = pooled[TREND_SERIES[(chamber, m["caucus"])]].setdefault(key, [held, 0.0, 0.0])
+    cell[1] += weight
+    cell[2] += weight * (code != info[f"{m['caucus']}_pos"])
+
+def window_rate(cells, day):
+    window = [c for c in cells.values() if day - timedelta(days=TREND_WINDOW_DAYS) < c[0] <= day]
+    total = sum(c[1] for c in window)
+    if len(window) < TREND_MIN_ROLLCALLS or not total:
+        return None
+    return pct(sum(c[2] for c in window) / total)
+
+# Weekly, counted back from the latest vote. A series whose latest window is too thin
+# ends earlier.
+vote_days = [c[0] for cells in pooled.values() for c in cells.values()]
+trend_points = []
+if vote_days:
+    first, last = min(vote_days), max(vote_days)
+    for weeks_back in range((last - first).days // 7, -1, -1):
+        day = last - timedelta(weeks=weeks_back)
+        trend_points.append({"date": day.isoformat(),
+                             **{name: window_rate(cells, day) for name, cells in pooled.items()}})
+
 # ── Write JSON ─────────────────────────────────────────────────────────────────
 now = datetime.now(timezone.utc)
 output = {
@@ -576,6 +740,7 @@ output = {
     "congress":   CONGRESS,
     "tiers":      TIERS,
     "summary":    summary,
+    "trend":      {"window_days": TREND_WINDOW_DAYS, "points": trend_points},
     "members":    members,
 }
 
@@ -592,17 +757,16 @@ for r in members:
     (member_dir / f"{r['icpsr']}.json").write_text(json.dumps({
         "icpsr": r["icpsr"], "name": r["name"], "party": r["party"],
         "state": r["state"], "chamber": r["chamber"], "leadership": r["leadership"],
+        "party_note": r["party_note"],
         "dissents": dissents_by_member[r["icpsr"]][:MAX_DISSENTS],
         "missed": {"eligible": r["eligible_votes"], "missed": r["missed_votes"],
                    "pct": r["missed_pct"]},
     }))
 
 # History snapshot — one per UTC day, overwritten on re-run.
-# Summary only. A per-member series was measured and isn't worth the bytes: the
-# median member moves 0.02 points week over week and the only members who swing
-# are new arrivals thrashing on a small denominator. The signal is at caucus
-# level, which is exactly what summary holds — and this keeps a weekly commit
-# to ~60 lines instead of ~4500 for the rest of the congress.
+# Summary only, to keep a weekly commit to ~60 lines instead of ~4500. Nothing on
+# the page reads these: the drift chart is computed from dated rollcalls above.
+# They stay as a weekly record of what the site said.
 hist_dir = docs / "history"
 hist_dir.mkdir(parents=True, exist_ok=True)
 today = now.strftime("%Y-%m-%d")
@@ -654,10 +818,10 @@ if unscored:
 # Anyone new needs a person to decide which caucus, if any, they sit with — a log
 # line nobody reads is how a member quietly vanishes from the index for a term.
 # Already-reviewed cases stay off the report so the weekly run doesn't cry wolf.
-newly_unscored = [n for i, n in unscored if i not in ACCEPTED_UNSCORED]
+newly_unscored = [f"{n} (ICPSR {i})" for i, n in unscored if i not in INDEPENDENT_CAUCUS]
 if newly_unscored:
     note_drift("unscored", f"unscored — no mapped caucus, decide and add to "
-               f"DEM_CAUCUSING_INDEPENDENTS or ACCEPTED_UNSCORED: "
+               f"INDEPENDENT_CAUCUS as D, R or None: "
                f"{', '.join(newly_unscored)}")
 if delegates:
     print(f"! Excluded — non-voting delegates: {', '.join(sorted(delegates))}")

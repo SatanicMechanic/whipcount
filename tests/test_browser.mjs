@@ -248,9 +248,9 @@ const view = await evaluate(`JSON.stringify({
 })`).then(JSON.parse);
 
 check("table rendered rows", view.rows > 0, `${view.rows} rows · ${view.cols} columns`);
-check("distribution rendered every tier", view.bars === 6 && view.axis === 6,
+check("distribution rendered every tier", view.bars === 5 && view.axis === 5,
   `${view.bars} bars, ${view.axis} axis cells`);
-check("tier filter built from the published table", view.opts === 7, `${view.opts} options`);
+check("tier filter built from the published table", view.opts === 6, `${view.opts} options`);
 check("every row carries a tier dot", view.rows > 0 && view.badges === view.rows,
   `${view.badges} dots for ${view.rows} rows`);
 check("header is sticky at desktop width", view.sticky === "sticky", view.sticky);
