@@ -44,14 +44,14 @@ def build_fixture(data_dir):
     with open(data_dir / "H119_members.csv", "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["congress", "chamber", "icpsr", "district_code", "state_abbrev",
-                    "party_code", "bioname"])
+                    "party_code", "bioname", "bioguide_id"])
         # Distinct surnames: the Speaker is matched from the election rollcall by
         # "Surname (ST)", so a fixture where everyone shares one would only ever
         # exercise the ambiguity guard.
         for i in DEMS + REPS:
-            w.writerow([119, "House", i, i, "CA", 100 if i in DEMS else 200, f"MEMBER{i}, No{i}"])
-        w.writerow([119, "President", PRESIDENT, 0, "USA", 200, "PRESIDENT, Fake"])
-        w.writerow([119, "House", DELEGATE, 0, "GU", 200, "DELEGATE, Fake"])
+            w.writerow([119, "House", i, i, "CA", 100 if i in DEMS else 200, f"MEMBER{i}, No{i}", f"B{i}"])
+        w.writerow([119, "President", PRESIDENT, 0, "USA", 200, "PRESIDENT, Fake", "B0"])
+        w.writerow([119, "House", DELEGATE, 0, "GU", 200, "DELEGATE, Fake", "B1000"])
 
     with open(data_dir / "H119_rollcalls.csv", "w", newline="") as f:
         w = csv.writer(f)
@@ -61,11 +61,11 @@ def build_fixture(data_dir):
             # Rolls 1 and 20 are Speaker elections — the later one must win, the
             # way 2023's McCarthy-to-Johnson change resolves without an edit.
             if n in (1, 20):
-                w.writerow([119, "House", n, f"2025-01-{n:02d}", "",
+                w.writerow([119, "House", n, f"2025-{(n - 1) // 28 + 2:02d}-{(n - 1) % 28 + 1:02d}", "",
                             f"MEMBER{6 if n == 1 else 7} (CA)", "x" * 300,
                             "Election of the Speaker"])
             else:
-                w.writerow([119, "House", n, f"2025-01-{n:02d}", f"HR{n}", "Passed",
+                w.writerow([119, "House", n, f"2025-{(n - 1) // 28 + 2:02d}-{(n - 1) % 28 + 1:02d}", f"HR{n}", "Passed",
                             "x" * 300, "On Passage"])
 
     rows = []
@@ -107,7 +107,7 @@ def build_fixture(data_dir):
 
     # Empty Senate files — the script reads both chambers.
     with open(data_dir / "S119_members.csv", "w") as f:
-        f.write("congress,chamber,icpsr,district_code,state_abbrev,party_code,bioname\n")
+        f.write("congress,chamber,icpsr,district_code,state_abbrev,party_code,bioname,bioguide_id\n")
     with open(data_dir / "S119_rollcalls.csv", "w") as f:
         f.write("congress,chamber,rollnumber,date,bill_number,vote_result,vote_desc,vote_question\n")
     with open(data_dir / "S119_votes.csv", "w") as f:
@@ -150,9 +150,53 @@ def check_tier_boundaries():
     Call after check_congress_rollover, which is what imports the module."""
     from importlib import import_module
     tier = import_module("analyze_votes").independence_tier
-    for score, want in ((0.0, 0), (0.49, 0), (0.5, 1), (1.49, 1), (1.5, 2),
-                        (4.0, 3), (8.0, 4), (19.99, 4), (20.0, 5), (100.0, 5)):
+    # The page prints one decimal, so 1.46 reads "1.5%" and must not carry the "< 1.5" label.
+    for score, want in ((0.0, 0), (0.5, 0), (1.44, 0), (1.46, 1), (1.5, 1), (4.0, 2),
+                        (8.0, 3), (19.94, 3), (20.0, 4), (100.0, 4)):
         assert tier(score) == want, f"{score}: got {tier(score)}, want {want}"
+
+
+def check_reconsider_rule():
+    """Only the majority leader's Nay on a failed cloture the party backed is left out.
+    Call after check_congress_rollover, which is what imports the module."""
+    from importlib import import_module
+    rule = import_module("analyze_votes").is_reconsider_switch
+    failed = {"vote_question": "On Cloture on the Motion to Proceed",
+              "vote_result": "Cloture on the Motion to Proceed Rejected"}
+    passed = {**failed, "vote_result": "Cloture on the Motion to Proceed Agreed to"}
+    amendment = {"vote_question": "On the Amendment", "vote_result": "Amendment Rejected"}
+    assert rule("Majority Leader", failed, 6, 1)
+    for args in ((None, failed, 6, 1), ("Majority Whip", failed, 6, 1),
+                 ("Minority Leader", failed, 6, 1), ("Majority Leader", passed, 6, 1),
+                 ("Majority Leader", amendment, 6, 1), ("Majority Leader", failed, 1, 6),
+                 ("Majority Leader", failed, 6, 6), ("Majority Leader", {}, 6, 1)):
+        assert not rule(*args), args
+
+
+def check_leader_switch(tmp):
+    """The rule reaches the score, the dissent list and the trend."""
+    d = tmp / "leader"
+    build_senate_fixture(d)
+    LEADER = "29754"   # the 119th's Senate majority leader, standing in for member 701
+    for name in ("S119_members.csv", "S119_votes.csv"):
+        path = d / name
+        path.write_text(path.read_text().replace(",701,", f",{LEADER},"))
+    path = d / "S119_rollcalls.csv"
+    lines = path.read_text().splitlines()
+    for n in range(1, 11):   # ten of the March breaks become failed cloture votes
+        lines[n] = lines[n].replace(",Passed,", ",Cloture Motion Rejected,").replace(
+            "On Passage", "On the Cloture Motion")
+    path.write_text("\n".join(lines) + "\n")
+    code, report = run_script(d, tmp / "olead", tmp / "rlead.txt")
+    assert code == 0, report
+    data = json.loads((tmp / "olead" / "data.json").read_text())
+    leader = {m["icpsr"]: m for m in data["members"]}[int(LEADER)]
+    assert leader["leadership"] == "Majority Leader" and leader["partisan_votes"] == 50, leader
+    dissents = json.loads((tmp / "olead" / "members" / f"{LEADER}.json").read_text())["dissents"]
+    assert sorted(x["rollnumber"] for x in dissents if x["kind"] == "partisan") == list(range(11, 31))
+    # March without the leader's ten: 20 broken of 80 weighted, not 30 of 90.
+    vals = [p["senate_dem"] for p in data["trend"]["points"]]
+    assert 25.0 in vals and 33.33 not in vals, vals
 
 
 def run_script(data_dir, out_dir, report):
@@ -320,7 +364,7 @@ def check_chamber_switcher(tmp):
 
     # Put the switcher in both chambers' member files, voting every rollcall.
     with open(d / "H119_members.csv", "a", newline="") as f:
-        csv.writer(f).writerow([119, "House", SWITCHER, 1, "CA", 100, "SWITCHER, Pat"])
+        csv.writer(f).writerow([119, "House", SWITCHER, 1, "CA", 100, "SWITCHER, Pat", f"B{SWITCHER}"])
     with open(d / "H119_votes.csv", "a", newline="") as f:
         w = csv.writer(f)
         for n in range(1, 41):
@@ -330,10 +374,10 @@ def check_chamber_switcher(tmp):
     with open(d / "S119_members.csv", "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["congress", "chamber", "icpsr", "district_code", "state_abbrev",
-                    "party_code", "bioname"])
+                    "party_code", "bioname", "bioguide_id"])
         for i, party in ((51, 100), (52, 100), (53, 200), (54, 200)):
-            w.writerow([119, "Senate", i, 0, "NY", party, f"SENATOR{i}, No{i}"])
-        w.writerow([119, "Senate", SWITCHER, 0, "CA", 100, "SWITCHER, Pat"])
+            w.writerow([119, "Senate", i, 0, "NY", party, f"SENATOR{i}, No{i}", f"B{i}"])
+        w.writerow([119, "Senate", SWITCHER, 0, "CA", 100, "SWITCHER, Pat", f"B{SWITCHER}"])
     with open(d / "S119_rollcalls.csv", "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["congress", "chamber", "rollnumber", "date", "bill_number",
@@ -386,7 +430,7 @@ def check_tied_caucus_consensus(tmp):
     """
     d = tmp / "tied"; d.mkdir()
     with open(d / "H119_members.csv", "w") as f:
-        f.write("congress,chamber,icpsr,district_code,state_abbrev,party_code,bioname\n")
+        f.write("congress,chamber,icpsr,district_code,state_abbrev,party_code,bioname,bioguide_id\n")
     with open(d / "H119_rollcalls.csv", "w") as f:
         f.write("congress,chamber,rollnumber,date,bill_number,vote_result,vote_desc,vote_question\n")
     with open(d / "H119_votes.csv", "w") as f:
@@ -396,9 +440,9 @@ def check_tied_caucus_consensus(tmp):
     with open(d / "S119_members.csv", "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["congress", "chamber", "icpsr", "district_code", "state_abbrev",
-                    "party_code", "bioname"])
+                    "party_code", "bioname", "bioguide_id"])
         for i, party in ((D1, 100), (D2, 100), (R1, 200), (R2, 200)):
-            w.writerow([119, "Senate", i, 0, "NY", party, f"SENATOR{i}, No{i}"])
+            w.writerow([119, "Senate", i, 0, "NY", party, f"SENATOR{i}, No{i}", f"B{i}"])
     with open(d / "S119_rollcalls.csv", "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["congress", "chamber", "rollnumber", "date", "bill_number",
@@ -421,10 +465,11 @@ def check_tied_caucus_consensus(tmp):
     out = json.loads((tmp / "otied" / "data.json").read_text())
     members = {m["icpsr"]: m for m in out["members"]}
 
-    d2_dissents = json.loads((tmp / "otied" / "members" / f"{D2}.json").read_text())["dissents"]
-    assert len(d2_dissents) == 30, len(d2_dissents)
-    assert all(dis["kind"] == "partisan" for dis in d2_dissents), \
-        "a tied caucus's dissenter was charged a consensus deviation"
+    # An evenly split party has no line, so neither half broke it.
+    for i in (D1, D2):
+        dissents = json.loads((tmp / "otied" / "members" / f"{i}.json").read_text())["dissents"]
+        assert dissents == [], dissents
+        assert members[i]["consensus_votes"] == 0, "a tied roll was classified as consensus"
 
     # Republicans are genuinely unanimous every roll: with the tie correctly
     # kept partisan, they accrue real partisan votes and score 0% deviation —
@@ -447,6 +492,200 @@ def check_tied_caucus_consensus(tmp):
     assert dem["avg_missed_pct"] == 0.0, dem
 
 
+EN_BLOC = ("An executive resolution authorizing the en bloc consideration in Executive "
+           "Session of certain nominations on the Executive Calendar")
+
+
+def build_senate_fixture(data_dir, nom_prefix="PN"):
+    """Five Democrats (701-705), five Republicans (706-710), D=Yea R=Nay throughout.
+      rolls  1-30  March legislation: 701 breaks ranks.
+      rolls 31-60  October legislation: everyone loyal.
+      rolls 61-90  November nominations (the last one an en bloc resolution): 702 breaks ranks.
+      roll  91     a nomination both parties back: 701 and 706 dissent, so each caucus splits 4-1.
+    """
+    data_dir.mkdir()
+    for kind, header in (("members", "congress,chamber,icpsr,district_code,state_abbrev,party_code,bioname,bioguide_id"),
+                         ("rollcalls", "congress,chamber,rollnumber,date,bill_number,vote_result,vote_desc,vote_question"),
+                         ("votes", "congress,chamber,rollnumber,icpsr,cast_code")):
+        (data_dir / f"H119_{kind}.csv").write_text(header + "\n")
+    with open(data_dir / "S119_members.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["congress", "chamber", "icpsr", "district_code", "state_abbrev",
+                    "party_code", "bioname", "bioguide_id"])
+        for i in range(701, 711):
+            w.writerow([119, "Senate", i, 0, "NY", 100 if i <= 705 else 200, f"SENATOR{i}, No{i}", f"B{i}"])
+    with open(data_dir / "S119_rollcalls.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["congress", "chamber", "rollnumber", "date", "bill_number",
+                    "vote_result", "vote_desc", "vote_question"])
+        for n in range(1, 92):
+            month, day = (("03", n) if n <= 30 else ("10", n - 30) if n <= 60
+                          else ("11", n - 60) if n <= 90 else ("12", 1))
+            bill, desc, question = f"S{n}", "A bill", "On Passage"
+            if 61 <= n < 90 or n == 91:
+                bill, desc, question = f"{nom_prefix}{n}", "A nominee", "On the Nomination"
+            elif n == 90:
+                bill, desc, question = "SRES377", EN_BLOC, "On the Cloture Motion"
+            w.writerow([119, "Senate", n, f"2025-{month}-{day:02d}", bill, "Passed", desc, question])
+    with open(data_dir / "S119_votes.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["congress", "chamber", "rollnumber", "icpsr", "cast_code"])
+        for n in range(1, 92):
+            for i in range(701, 711):
+                yea = i <= 705 and not (i == 701 and n <= 30) and not (i == 702 and n > 60)
+                if n == 91:
+                    yea = i not in (701, 706)
+                w.writerow([119, "Senate", n, i, 1 if yea else 6])
+
+
+def check_nominations_and_trend(tmp):
+    d = tmp / "senate"
+    build_senate_fixture(d)
+    code, report = run_script(d, tmp / "osen", tmp / "rsen.txt")
+    assert code == 0 and "nomination" not in report, report
+    data = json.loads((tmp / "osen" / "data.json").read_text())
+    by = {m["icpsr"]: m for m in data["members"]}
+
+    # Confirmation votes track who holds the White House, so they stay out of the score.
+    assert by[702]["independence_score"] == 0.0, by[702]
+    assert by[702]["partisan_votes"] == 60 and by[702]["nomination_votes"] == 30, by[702]
+    assert by[702]["nomination_deviation_pct"] == 100.0
+    assert by[702]["party_unity_pct"] == 100.0
+    kinds = [x["kind"] for x in json.loads((tmp / "osen" / "members" / "702.json").read_text())["dissents"]]
+    assert kinds == ["nomination"] * 30, kinds
+    assert by[701]["independence_score"] == 50.0 and by[701]["nomination_deviation_pct"] == 0.0
+    # A bipartisan nomination is consensus, not nomination deviation, and it weighs what
+    # the looser side held: 701's colleagues were unanimous, the other caucus split 4-1.
+    crossed = [x for x in json.loads((tmp / "osen" / "members" / "701.json").read_text())["dissents"]
+               if x["rollnumber"] == 91]
+    assert [(x["kind"], x["weight"]) for x in crossed] == [("consensus", 0.6)], crossed
+    assert by[702]["consensus_votes"] == 1, by[702]
+
+    # The drift series: each point is the caucus's weighted rate over the previous 180
+    # days, and a window holding fewer than 30 party-split rollcalls is a gap.
+    assert data["trend"]["window_days"] == 180
+    points = data["trend"]["points"]
+    vals = [p["senate_dem"] for p in points]
+    assert vals[0] is None
+    # March: 701 weighs 1.0 (four colleagues united), the other four 0.5 each.
+    assert 33.33 in vals and vals[-1] == 0.0, vals
+    assert None in vals[vals.index(33.33):-1], "an empty window must be a gap"
+    assert points[-1]["date"] == "2025-10-30", "nominations don't extend the legislative series"
+    assert all(p["house_dem"] is None for p in points)
+
+    # A changed bill_number format would silently put nominations back in the score.
+    d = tmp / "senate_drift"
+    build_senate_fixture(d, nom_prefix="NOM")
+    code, report = run_script(d, tmp / "osend", tmp / "rsend.txt")
+    assert code == 0 and "nomination" in report, report
+
+
+def check_damaged_rollcalls(tmp):
+    """A half-published rollcalls file must be reported, and never score a vote it can't identify."""
+    d = tmp / "damaged"
+    build_senate_fixture(d)
+    path = d / "S119_rollcalls.csv"
+    lines = path.read_text().splitlines()
+    lines[1] = lines[1].replace("2025-03-01", "0202-03-01")   # roll 1: mistyped year
+    lines[3] = "119,Senate,3"                                 # roll 3: truncated row
+    del lines[2]                                              # roll 2: no row at all
+    path.write_text("\n".join(lines) + "\n")
+    code, report = run_script(d, tmp / "odam", tmp / "rdam.txt")
+    assert code == 0, report
+    for said in ("truncated row", "no bill number or question", "outside this Congress"):
+        assert said in report, report
+    data = json.loads((tmp / "odam" / "data.json").read_text())
+    by = {m["icpsr"]: m for m in data["members"]}
+    assert by[701]["partisan_votes"] == 58, by[701]
+    # The bad date stays out of the trend, which leaves March with 27 rollcalls, under 30.
+    points = data["trend"]["points"]
+    assert points[0]["date"] >= "2025" and 33.33 not in [p["senate_dem"] for p in points], points[:3]
+
+
+def write_senate(data_dir, members, rollcalls, votes):
+    """A Senate-only Congress. members: (icpsr, party_code, bioguide_id);
+    rollcalls: (rollnumber, date); votes: (rollnumber, icpsr, cast_code)."""
+    data_dir.mkdir()
+    columns = {
+        "members": "congress,chamber,icpsr,district_code,state_abbrev,party_code,bioname,bioguide_id",
+        "rollcalls": "congress,chamber,rollnumber,date,bill_number,vote_result,vote_desc,vote_question",
+        "votes": "congress,chamber,rollnumber,icpsr,cast_code",
+    }
+    rows = {
+        "members": [(119, "Senate", i, 0, "NY", p, f'"SENATOR{i}, No{i}"', b) for i, p, b in members],
+        "rollcalls": [(119, "Senate", n, day, f"S{n}", "Passed", "A bill", "On Passage")
+                      for n, day in rollcalls],
+        "votes": [(119, "Senate", *v) for v in votes],
+    }
+    for kind, header in columns.items():
+        (data_dir / f"H119_{kind}.csv").write_text(header + "\n")
+        (data_dir / f"S119_{kind}.csv").write_text(
+            "\n".join([header] + [",".join(map(str, r)) for r in rows[kind]]) + "\n")
+
+
+def check_label_gate(tmp):
+    """A score shows from 30 party-split votes; a label needs 67 of cohesion weight."""
+    d = tmp / "gate"
+    dems, reps = range(701, 706), range(706, 711)
+    served = {703: range(5, 72), 704: range(5, 71)}   # 67 and 66 votes, all unanimous
+    votes = [(n, i, 6 if i in reps or (i == 701 and n <= 4) else 1)
+             for n in range(1, 81) for i in (*dems, *reps) if n in served.get(i, range(1, 81))]
+    write_senate(d, [(i, 100 if i in dems else 200, f"B{i}") for i in (*dems, *reps)],
+                 [(n, "2025-03-01") for n in range(1, 81)], votes)
+    code, report = run_script(d, tmp / "ogate", tmp / "rgate.txt")
+    assert code == 0, report
+    data = json.loads((tmp / "ogate" / "data.json").read_text())
+    by = {m["icpsr"]: m for m in data["members"]}
+    assert (by[701]["independence_score"], by[701]["independence_tier"]) == (5.0, 2), by[701]
+    assert by[703]["independence_tier"] == 0, "exactly 67 is enough"
+    assert (by[704]["independence_score"], by[704]["independence_tier"]) == (0.0, None), by[704]
+    group = data["summary"]["senate_dem"]
+    assert group["count"] == 5 and group["label_dist"] == [3, 0, 1, 0, 0], group
+
+
+def check_switchers(tmp):
+    """Voteview gives a switcher a second ICPSR. Same caucus: one record. Changed: two."""
+    d = tmp / "switchers"
+    # 92336 is in INDEPENDENT_CAUCUS as "R"; 90061 deliberately is not listed.
+    stay, cross, unmapped = (22336, 92336), (21980, 91980), (61, 90061)
+    members = [(i, 100, f"B{i}") for i in range(701, 706)] + [(i, 200, f"B{i}") for i in range(706, 711)]
+    members += [(stay[0], 200, "STAY"), (stay[1], 328, "STAY"),
+                (cross[0], 100, "CROSS"), (cross[1], 200, "CROSS"),
+                (unmapped[0], 100, "GONE"), (unmapped[1], 328, "GONE")]
+    rolls = [(n, "2025-03-01" if n <= 40 else "2025-06-01") for n in range(1, 81)]
+    votes = [(n, i, 1 if i <= 705 else 6) for n in range(1, 81) for i in range(701, 711)]
+    for n in range(1, 81):
+        late = n > 40
+        votes.append((n, stay[late], 1 if n in (1, 41) else 6))   # one dissent in each stint
+        votes.append((n, cross[late], 6 if late else 1))          # loyal to both caucuses
+        votes.append((n, unmapped[late], 1))
+    write_senate(d, members, rolls, votes)
+    code, report = run_script(d, tmp / "osw2", tmp / "rsw2.txt")
+    assert code == 0, report
+    data = json.loads((tmp / "osw2" / "data.json").read_text())
+    by = {m["icpsr"]: m for m in data["members"]}
+
+    one = by[stay[0]]
+    assert stay[1] not in by and one["party"] == "I" and one["caucus"] == "R", one
+    assert (one["partisan_votes"], one["dissent_count"], one["eligible_votes"],
+            one["missed_votes"]) == (80, 2, 80, 0), one
+    assert one["party_note"] == "Was R until Mar 2025", one
+    assert one["last_vote"] == "2025-06-01", one["last_vote"]   # from the second ICPSR's votes
+    # The member page reads the note from the per-member file, not from the list.
+    page = json.loads((tmp / "osw2" / "members" / f"{stay[0]}.json").read_text())
+    assert page["party_note"] == one["party_note"], page.keys()
+
+    before, after = by[cross[0]], by[cross[1]]
+    assert (before["caucus"], before["partisan_votes"], before["independence_score"]) == ("D", 40, 0.0)
+    assert (after["caucus"], after["partisan_votes"], after["independence_score"]) == ("R", 40, 0.0)
+    assert before["party_note"] == "Until Mar 2025 · then R", before
+    assert after["party_note"] == "Was D until Mar 2025", after
+
+    assert by[unmapped[0]]["party_note"] == "Until Mar 2025 · then I" and unmapped[1] not in by
+    assert "ICPSR 90061" in report and "92336" not in report, report
+    assert by[701]["party_note"] is None
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
@@ -455,9 +694,15 @@ def main():
         build_fixture(data_dir)
         check_congress_rollover(data_dir, tmp / "import_out")
         check_tier_boundaries()
+        check_reconsider_rule()
         check_schema_drift(tmp)
         check_chamber_switcher(tmp)
         check_tied_caucus_consensus(tmp)
+        check_nominations_and_trend(tmp)
+        check_damaged_rollcalls(tmp)
+        check_label_gate(tmp)
+        check_switchers(tmp)
+        check_leader_switch(tmp)
 
         # VOTES_CONGRESS pins the fixture's Congress. Without it the script
         # derives one from today's date and this test would start looking for
@@ -494,24 +739,25 @@ def main():
         assert by_icpsr[6]["party_unity_pct"] == 100.0   # the cast_code 5 voter
 
         # ── weight formula ────────────────────────────────────────────────────
+        # A member's party line is what everyone ELSE in the party did.
         d9 = json.loads((out_dir / "members" / "9.json").read_text())["dissents"]
         weights = {(d["rollnumber"], d["kind"]): d["weight"] for d in d9}
-        # 50/50 party split -> weight 0.0
-        assert weights[(21, "partisan")] == 0.0, weights[(21, "partisan")]
-        # 5 of 6 on the majority position -> (5/6 - 0.5) * 2. Also proves the
-        # president never joined the R tally: 6 of 7 would give 0.7143.
-        assert weights[(1, "partisan")] == 0.6667, weights[(1, "partisan")]
-        # icpsr 9 defected 11 of 30 partisan votes, but 10 of those carried zero
-        # weight. Denominator = 0.6667 (roll 1) + 19 unanimous rolls at weight 1.0.
-        assert by_icpsr[9]["party_unity_pct"] == 63.33, by_icpsr[9]["party_unity_pct"]
-        expected = round(100 * (2 / 3) / (2 / 3 + 19), 2)
-        assert by_icpsr[9]["independence_score"] == expected == 3.39
-        # A defection on a zero-cohesion vote costs nothing at all.
-        assert by_icpsr[10]["party_unity_pct"] == 66.67
+        # Roll 1: 9's five colleagues are unanimous. Counting 9's own vote gave 0.6667.
+        assert weights == {(1, "partisan"): 1.0}, weights
+        assert by_icpsr[9]["party_unity_pct"] == 96.67, by_icpsr[9]["party_unity_pct"]
+        # Denominator = roll 1 and the 19 unanimous rolls; rolls 21-30 weigh nothing.
+        assert by_icpsr[9]["independence_score"] == 5.0
+        # A 3-3 party has no line: nobody on either side broke it. Also the check that
+        # the delegate stayed out, since their vote would make rolls 21-30 a 4-3.
+        assert by_icpsr[10]["party_unity_pct"] == 100.0
         assert by_icpsr[10]["independence_score"] == 0.0
-        # Consensus dissents are unweighted.
+        # Consensus dissents carry the lower of the two cohesions: on roll 31, 4's five
+        # Democratic colleagues split 4-1 (0.6); Republicans are unanimous.
         d4 = json.loads((out_dir / "members" / "4.json").read_text())["dissents"]
-        assert [d["kind"] for d in d4] == ["consensus"] and d4[0]["weight"] == 1.0
+        assert [d["kind"] for d in d4] == ["consensus"] and d4[0]["weight"] == 0.6, d4
+        # The House confirms nobody.
+        assert by_icpsr[1]["nomination_votes"] == 0
+        assert by_icpsr[1]["nomination_deviation_pct"] is None
 
         # ── missed_pct ────────────────────────────────────────────────────────
         # Denominator is every rollcall the chamber held between a member's
@@ -549,13 +795,13 @@ def main():
         # bipartisan consensus (4 on one roll, 5 on two), which used to average them
         # up to 5.0 and 10.0. On party discipline they are drones, and now score it.
         assert by_icpsr[1]["independence_score"] == 0.0
-        assert by_icpsr[1]["independence_tier"] == 0
-        assert by_icpsr[9]["independence_score"] == 3.39     # == its weighted partisan
-        assert by_icpsr[9]["independence_tier"] == 2      # 3.39 lands in 1.5-4%
-        for i, cons_dev in ((4, 10.0), (5, 20.0)):
+        assert by_icpsr[9]["independence_score"] == 5.0      # == its weighted partisan
+        # 40 rollcalls is short of the label gate: every score stands, none is named.
+        assert all(m["independence_tier"] is None for m in data["members"])
+        # Weighted: 4 has 0.6 on rolls 31/32 and 1.0 on eight others; 5 has 0.6, then 1.0.
+        for i, cons_dev in ((4, 6.52), (5, 16.67)):
             assert by_icpsr[i]["consensus_deviation_pct"] == cons_dev
             assert by_icpsr[i]["independence_score"] == 0.0, by_icpsr[i]
-            assert by_icpsr[i]["independence_tier"] == 0
 
         # ── the tier table ships with the data ───────────────────────────────
         # The site builds its legend, filter, axis and colours from this; if it
@@ -569,7 +815,8 @@ def main():
         # its meaning through a rename of the bands
         dist = data["summary"]["all"]["label_dist"]
         assert isinstance(dist, list) and len(dist) == len(tiers)
-        assert sum(dist) == data["summary"]["all"]["count"]
+        assert by_icpsr[12]["independence_score"] is None  # 30 votes, only 20 partisan: below the gate
+        assert sum(dist) == 0   # check_label_gate covers the counting
 
         # ── bill context joined onto dissents ─────────────────────────────────
         assert d4[0]["bill_number"] == "HR31" and d4[0]["vote_result"] == "Passed"
