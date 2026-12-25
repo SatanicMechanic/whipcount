@@ -524,7 +524,7 @@ def is_reconsider_switch(role, rollcall, code, party_pos):
 # deviation, so no rung may insult the dissenter ("Loose Cannon" did).
 TIERS = [
     {"id": 0, "max": 1.5,  "name": "Mindless Drone"},
-    {"id": 1, "max": 4.0,  "name": "Squeaky Wheel"},
+    {"id": 1, "max": 4.0,  "name": "Pushover"},
     {"id": 2, "max": 8.0,  "name": "Free Agent"},
     {"id": 3, "max": 20.0, "name": "Heretic"},
     {"id": 4, "max": None, "name": "Lone Wolf"},

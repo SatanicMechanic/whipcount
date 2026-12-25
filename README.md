@@ -17,7 +17,7 @@ The consensus column carries its denominator (`59% of 64`) because the chambers 
 | Tier | Score | Label |
 |------|-------|-------|
 | 0 | < 1.5%   | Mindless Drone |
-| 1 | 1.5–4%   | Squeaky Wheel |
+| 1 | 1.5–4%   | Pushover      |
 | 2 | 4–8%     | Free Agent |
 | 3 | 8–20%    | Heretic |
 | 4 | 20%+     | Lone Wolf |

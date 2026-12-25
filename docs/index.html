@@ -870,6 +870,34 @@
   <div id="main-view">
   <div class="summary" id="summary-cards"></div>
 
+  <div class="hist" id="hist">
+    <div class="hist-head">
+      <span class="hist-title">Where everyone lands</span>
+      <span class="hist-sub" id="hist-sub"></span>
+    </div>
+    <div class="hist-grid" id="hist-grid" role="img" aria-label=""></div>
+    <div class="hist-x" id="hist-x"></div>
+  </div>
+
+  <!-- Present from the start: renderTrend() sets data-state="ready" when there is
+       enough to draw, and until then the ghost below says why there is no chart. -->
+  <div class="trend" id="trend">
+    <div class="trend-head">
+      <span class="trend-title">Caucus drift</span>
+      <span class="trend-sub" id="trend-sub"></span>
+      <span class="trend-legend">
+        <span class="trend-key"><i style="background:var(--dem-line)"></i>Democrat</span>
+        <span class="trend-key"><i style="background:var(--rep-line)"></i>Republican</span>
+      </span>
+    </div>
+    <div class="trend-grid" id="trend-grid">
+      <p class="trend-ghost">Caucus drift appears once this Congress has held enough
+      party-split votes on legislation: at least 30 inside a trailing window, in three
+      or more weeks.</p>
+    </div>
+  </div>
+  <div class="trend-tip" id="trend-tip"></div>
+
   <div class="controls">
     <div class="search-wrap">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
@@ -932,34 +960,6 @@
     several times as far. Sorting by that column groups the chambers rather than
     ranking them against each other.
   </p>
-
-  <div class="hist" id="hist">
-    <div class="hist-head">
-      <span class="hist-title">Where everyone lands</span>
-      <span class="hist-sub" id="hist-sub"></span>
-    </div>
-    <div class="hist-grid" id="hist-grid" role="img" aria-label=""></div>
-    <div class="hist-x" id="hist-x"></div>
-  </div>
-
-  <!-- Present from the start: renderTrend() sets data-state="ready" when there is
-       enough to draw, and until then the ghost below says why there is no chart. -->
-  <div class="trend" id="trend">
-    <div class="trend-head">
-      <span class="trend-title">Caucus drift</span>
-      <span class="trend-sub" id="trend-sub"></span>
-      <span class="trend-legend">
-        <span class="trend-key"><i style="background:var(--dem-line)"></i>Democrat</span>
-        <span class="trend-key"><i style="background:var(--rep-line)"></i>Republican</span>
-      </span>
-    </div>
-    <div class="trend-grid" id="trend-grid">
-      <p class="trend-ghost">Caucus drift appears once this Congress has held enough
-      party-split votes on legislation: at least 30 inside a trailing window, in three
-      or more weeks.</p>
-    </div>
-  </div>
-  <div class="trend-tip" id="trend-tip"></div>
 
   <div class="intro" id="about">
     <div class="intro-block">
