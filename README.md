@@ -34,11 +34,21 @@ Yea and Nay each cover a range of Voteview cast codes (1–3 and 4–6); all of 
 
 **Read the score within a caucus, not just across the aisle.** The majority schedules the votes, so it mostly brings up ones that unite itself and split the minority. In the 119th the Senate medians are 0.89 (D) against 0.41 (R), while the House's are 0.61 and 0.70. Part of the Senate gap is agenda control, not temperament, so a Senate Democrat and a Senate Republican with the same score are not equally independent.
 
-The table shows nine columns. `partisan_votes` and the per-vote detail are on each member's page, and `party_unity_pct` stays in `data.json` only. The caucus cards name the three members at each end of a caucus. A member whose latest Yea or Nay (`last_vote`) is more than 60 days older than their chamber's most recent one has probably left office, so they are left off the cards; they stay in the table, the ranks and the totals. Fields nothing reads are not published: `consensus_loyalty_pct` was `100 - consensus_deviation_pct`, `weighted_partisan_deviation_pct` became a duplicate of the score when the score stopped being a blend, and `district` was never rendered.
+The table shows nine columns. `partisan_votes` and the per-vote detail are on each member's page, and `party_unity_pct` stays in `data.json` only. The caucus cards name the three members at each end of a caucus. A member whose latest Yea or Nay (`last_vote`) is more than 60 days older than their chamber's most recent one has probably left office, so they are left off the cards; they stay in the table, the ranks and the totals.
+
+Each member's page gives their rank within their own chamber and caucus (`3rd most independent of 218 House Democrats`), worked out in the page from the published scores; a member who never broke ranks is reported as last, with no ordinal. Every dissenting vote on that page links to its Voteview roll call, `https://voteview.com/rollcall/R` + chamber letter + three-digit Congress + four-digit roll number (`RH1190001`). Voteview does not link to the bill text, so the link stops there.
+
+Fields nothing reads are not published: `consensus_loyalty_pct` was `100 - consensus_deviation_pct`, `weighted_partisan_deviation_pct` became a duplicate of the score when the score stopped being a blend, and `district` was never rendered.
 
 **One procedural vote is left out for the Senate majority leader.** When cloture fails, the leader usually switches to Nay, because only a senator on the winning side can move to reconsider. A Nay by the majority leader on a rejected cloture motion that their party supported counts neither for nor against them, in the score, the dissent list or the chart. Voteview records the vote and not the motive, so this is a rule applied to every such vote. Without it, John Thune scored 3.88% on the 119th's 2026-09-06 build, almost all of it from this tactic; with it, 0.17%.
 
 **Floor leaders are flagged, not excluded.** The Speaker plus each party's leader and whip in each chamber carry a `leadership` field; the table badges them and the filter can hide or isolate them. They schedule the votes they then vote on, so their loyalty is partly loyalty to an agenda they set themselves — in the 119th the Speaker came out among the most loyal handful of his caucus, on the subset of votes he chose to cast. Excluding them outright would drop the first names anyone looks up, so the call is left to the reader.
+
+**The scoring is symmetric between the parties.** Rescoring the 119th with the Democratic and Republican labels exchanged in the source data leaves all 543 members' scores identical. Exchanging Yea and Nay changes one member, the Senate majority leader, because the cloture rule above applies only to a Nay. What no formula removes is agenda control, described above.
+
+## Versioning
+
+The page header carries a date version (`v2026.12.25`) linking to the pull request that describes the change. It is typed by hand in `docs/index.html` and bumped only when the maths or the display changes, so the weekly data refresh does not move it. There are no releases and no changelog; the linked pull request is the record. A fork should point the link at its own repository, and add that address to the allowed outbound links in `tests/test_site.mjs`.
 
 ## Self-checks
 
@@ -56,7 +66,7 @@ The browser check exists because the other two cannot see what the browser decid
 
 Each weekly run archives a summary-only snapshot to `docs/history/`, tagged with its Congress, as a record of what the site said that week. There is no per-member series: it was measured, and the median member moves 0.02 points week over week while the only large swings are new arrivals thrashing on a small denominator. About 100 lines a week instead of 4,500. The page does not read the archive.
 
-The **Caucus drift** chart shows whether a caucus is holding together *now*, House and Senate as separate panels. A season-to-date figure cannot show that, because it flattens as votes pile up. A few members can still drive the line (in the 119th, five Republican senators account for about three quarters of their caucus's defections), so a rise means more breaking of ranks, not necessarily a caucus-wide shift. So the build computes it from dated rollcalls: each weekly point is the whole caucus's weighted deviation on party-split legislation over the trailing 180 days. A window holding fewer than 30 such votes gets no point, and the line breaks there instead of bridging it. Because it needs no archive, any Congress gets the chart as soon as it has voted enough.
+The **Caucus drift** chart shows whether a caucus is holding together *now*, House and Senate as separate panels on one shared vertical scale. A season-to-date figure cannot show that, because it flattens as votes pile up. A few members can still drive the line (in the 119th, five Republican senators account for about three quarters of their caucus's defections), so a rise means more breaking of ranks, not necessarily a caucus-wide shift. So the build computes it from dated rollcalls: each weekly point is the whole caucus's weighted deviation on party-split legislation over the trailing 180 days. A window holding fewer than 30 such votes gets no point, and the line breaks there instead of bridging it. Because it needs no archive, any Congress gets the chart as soon as it has voted enough.
 
 **The Speaker is derived, not configured.** It is the only leadership post decided by a recorded vote, so Voteview already has it: `vote_question` is `Election of the Speaker` and the winner sits in `vote_result` as `Surname (ST)` (the 118th and 119th; the 116th and 117th files give the surname alone, so rebuilding those leaves the Speaker unflagged). The build takes the most recent such vote and matches it to a member, which means a mid-Congress replacement — 2023's McCarthy to Johnson — resolves with no edit at all. If the name doesn't match exactly one member, the Speaker goes unflagged and it is reported rather than guessed.
 
@@ -106,7 +116,7 @@ The Action runs automatically every Monday at 7:50am UTC thereafter.
 ```bash
 uv run --with requests python3 analyze_votes.py          # generates docs/data.json, docs/members/, docs/history/
 python3 tests/test_scoring.py     # scoring self-check, no network needed
-node tests/test_site.mjs          # site self-check: empty-Congress render, trend chart
+node tests/test_site.mjs          # site self-check: table, cards, ranks, trend chart
 node tests/test_browser.mjs       # the real page in a headless browser
 cd docs && python3 -m http.server 8000
 # open http://localhost:8000
