@@ -164,7 +164,7 @@ check("rank: zero score", ranked("ZeroA") === "Never broke ranks · last of 9 Ho
 check("rank: none without a score", page.caucusRank(D("X", null, null)) === "");
 page.setCongress(119);
 check("the page carries a dated version linking to the change list",
-  /class="version" href="https:\/\/github\.com\/[^"]+\/commits\/main\/"[^>]*>v\d{4}\.\d{2}\.\d{2}</.test(html));
+  /class="version" href="https:\/\/github\.com\/[^"]+\/pull\/\d+"[^>]*>v\d{4}\.\d{2}\.\d{2}</.test(html));
 check("vote link", page.voteUrl({ chamber: "Senate", rollnumber: 498 }) === "https://voteview.com/rollcall/RS1190498"
   && page.voteUrl({ chamber: "House", rollnumber: null }) === null);
 
