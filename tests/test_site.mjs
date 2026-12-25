@@ -242,7 +242,11 @@ const external = [...(html + app).matchAll(/(?:src|href)="(https?:\/\/[^"]+)"/g)
   .filter(u => !/^https:\/\/gc\.zgo\.at\//.test(u));  // GoatCounter's counter script
 check("no unexpected third-party resources loaded", external.length === 0, external.join(" "));
 check("every tier has a colour", TIERS.every(t => html.includes(`--s${t.id}:`)));
-check("member page shows the nomination card", app.includes("party-split nomination votes · not in the score"));
+check("member page shows the nomination card", app.includes("nomination votes · not in the score"));
+// The score pools two kinds of vote; the member page has to show both parts.
+check("member page shows both parts of the score",
+  app.includes("votes where the parties split · part of the score") &&
+  app.includes("votes where the parties agreed · part of the score"));
 check("CSP declared",/http-equiv="Content-Security-Policy"/.test(html));
 const scriptSrc = html.match(/content="default-src[^"]*?script-src ([^;"]*)/)?.[1];
 check("script-src has no 'unsafe-inline'", !!scriptSrc && !scriptSrc.includes("'unsafe-inline'"), scriptSrc);

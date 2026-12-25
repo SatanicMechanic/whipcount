@@ -501,7 +501,8 @@ def build_senate_fixture(data_dir, nom_prefix="PN"):
       rolls  1-30  March legislation: 701 breaks ranks.
       rolls 31-60  October legislation: everyone loyal.
       rolls 61-90  November nominations (the last one an en bloc resolution): 702 breaks ranks.
-      roll  91     a nomination both parties back: 701 and 706 dissent, so each caucus splits 4-1.
+      roll  91     a nomination both parties back: 701 and 706 dissent.
+    A sixth Republican, 711, arrives at roll 41: 20 votes on legislation, 31 on nominations.
     """
     data_dir.mkdir()
     for kind, header in (("members", "congress,chamber,icpsr,district_code,state_abbrev,party_code,bioname,bioguide_id"),
@@ -512,7 +513,7 @@ def build_senate_fixture(data_dir, nom_prefix="PN"):
         w = csv.writer(f)
         w.writerow(["congress", "chamber", "icpsr", "district_code", "state_abbrev",
                     "party_code", "bioname", "bioguide_id"])
-        for i in range(701, 711):
+        for i in range(701, 712):
             w.writerow([119, "Senate", i, 0, "NY", 100 if i <= 705 else 200, f"SENATOR{i}, No{i}", f"B{i}"])
     with open(data_dir / "S119_rollcalls.csv", "w", newline="") as f:
         w = csv.writer(f)
@@ -531,7 +532,9 @@ def build_senate_fixture(data_dir, nom_prefix="PN"):
         w = csv.writer(f)
         w.writerow(["congress", "chamber", "rollnumber", "icpsr", "cast_code"])
         for n in range(1, 92):
-            for i in range(701, 711):
+            for i in range(701, 712):
+                if i == 711 and n <= 40:
+                    continue
                 yea = i <= 705 and not (i == 701 and n <= 30) and not (i == 702 and n > 60)
                 if n == 91:
                     yea = i not in (701, 706)
@@ -548,21 +551,24 @@ def check_nominations_and_trend(tmp):
 
     # Confirmation votes track who holds the White House, so they stay out of the score.
     assert by[702]["independence_score"] == 0.0, by[702]
-    assert by[702]["partisan_votes"] == 60 and by[702]["nomination_votes"] == 30, by[702]
-    assert by[702]["nomination_deviation_pct"] == 100.0
+    assert by[702]["partisan_votes"] == 60 and by[702]["nomination_votes"] == 31, by[702]
+    # 30 breaks at full weight; siding with a 3-1 rest of the caucus on roll 91 adds 0.5.
+    assert by[702]["nomination_deviation_pct"] == 98.36
     assert by[702]["party_unity_pct"] == 100.0
     kinds = [x["kind"] for x in json.loads((tmp / "osen" / "members" / "702.json").read_text())["dissents"]]
     assert kinds == ["nomination"] * 30, kinds
-    assert by[701]["independence_score"] == 50.0 and by[701]["nomination_deviation_pct"] == 0.0
-    # A bipartisan nomination is consensus, not nomination deviation, and it weighs what
-    # the looser side held: 701's colleagues were unanimous, the other caucus split 4-1.
+    # A nomination both parties back is still a nomination: 701's break on roll 91, against
+    # four united colleagues, lands in the nomination figure and leaves the score at 50.
+    assert by[701]["independence_score"] == 50.0 and by[701]["nomination_deviation_pct"] == 6.25
     crossed = [x for x in json.loads((tmp / "osen" / "members" / "701.json").read_text())["dissents"]
                if x["rollnumber"] == 91]
-    assert [(x["kind"], x["weight"]) for x in crossed] == [("consensus", 0.6)], crossed
-    assert by[702]["consensus_votes"] == 1, by[702]
+    assert [(x["kind"], x["weight"]) for x in crossed] == [("nomination", 1.0)], crossed
+    assert by[702]["consensus_votes"] == 0, by[702]
+    # Nomination votes don't count toward the 30 a score needs.
+    assert (by[711]["partisan_votes"], by[711]["nomination_votes"], by[711]["independence_score"]) == (20, 31, None), by[711]
 
     # The drift series: each point is the caucus's weighted rate over the previous 180
-    # days, and a window holding fewer than 30 party-split rollcalls is a gap.
+    # days, and a window holding fewer than 30 rollcalls on legislation is a gap.
     assert data["trend"]["window_days"] == 180
     points = data["trend"]["points"]
     vals = [p["senate_dem"] for p in points]
@@ -624,7 +630,7 @@ def write_senate(data_dir, members, rollcalls, votes):
 
 
 def check_label_gate(tmp):
-    """A score shows from 30 party-split votes; a label needs 67 of cohesion weight."""
+    """A score shows from 30 votes on legislation; a label needs 67 of cohesion weight."""
     d = tmp / "gate"
     dems, reps = range(701, 706), range(706, 711)
     served = {703: range(5, 72), 704: range(5, 71)}   # 67 and 66 votes, all unanimous
@@ -745,14 +751,16 @@ def main():
         # Roll 1: 9's five colleagues are unanimous. Counting 9's own vote gave 0.6667.
         assert weights == {(1, "partisan"): 1.0}, weights
         assert by_icpsr[9]["party_unity_pct"] == 96.67, by_icpsr[9]["party_unity_pct"]
-        # Denominator = roll 1 and the 19 unanimous rolls; rolls 21-30 weigh nothing.
-        assert by_icpsr[9]["independence_score"] == 5.0
+        # Party-split denominator = roll 1 and the 19 unanimous rolls; rolls 21-30 weigh
+        # nothing. The score's adds the ten bipartisan rolls: 1 of 30.
+        assert by_icpsr[9]["partisan_deviation_pct"] == 5.0
+        assert by_icpsr[9]["independence_score"] == 3.33
         # A 3-3 party has no line: nobody on either side broke it. Also the check that
         # the delegate stayed out, since their vote would make rolls 21-30 a 4-3.
         assert by_icpsr[10]["party_unity_pct"] == 100.0
         assert by_icpsr[10]["independence_score"] == 0.0
-        # Consensus dissents carry the lower of the two cohesions: on roll 31, 4's five
-        # Democratic colleagues split 4-1 (0.6); Republicans are unanimous.
+        # A bipartisan dissent weighs what the member's own colleagues held, like any
+        # other: on roll 31, 4's five Democratic colleagues split 4-1 (0.6).
         d4 = json.loads((out_dir / "members" / "4.json").read_text())["dissents"]
         assert [d["kind"] for d in d4] == ["consensus"] and d4[0]["weight"] == 0.6, d4
         # The House confirms nobody.
@@ -771,7 +779,7 @@ def main():
         # Arriving late / leaving early is not absenteeism.
         assert by_icpsr[12]["eligible_votes"] == 30 and by_icpsr[12]["missed_pct"] == 0.0
         assert by_icpsr[13]["eligible_votes"] == 30 and by_icpsr[13]["missed_pct"] == 0.0
-        # 13 left before any consensus vote — score falls back to partisan alone
+        # 13 left before any bipartisan vote: the score is the party-split rate alone
         assert by_icpsr[13]["consensus_votes"] == 0
         assert by_icpsr[13]["consensus_deviation_pct"] is None
         assert by_icpsr[13]["independence_score"] == 0.0
@@ -789,19 +797,20 @@ def main():
         assert all("leadership" in m for m in data["members"])
         assert sum(m["leadership"] is not None for m in data["members"]) == 1
 
-        # ── the score is partisan deviation alone ─────────────────────────────
-        # Consensus deviation is reported but never folded in. icpsr 4 and 5 are the
-        # proof: both are perfectly loyal on partisan votes and dissent only from
-        # bipartisan consensus (4 on one roll, 5 on two), which used to average them
-        # up to 5.0 and 10.0. On party discipline they are drones, and now score it.
+        # ── the score pools party-split and bipartisan votes ──────────────────
+        # icpsr 4 and 5 never break on a party-split vote and dissent only when both
+        # parties agree (4 on one roll, 5 on two). That is in the score, each vote once.
         assert by_icpsr[1]["independence_score"] == 0.0
-        assert by_icpsr[9]["independence_score"] == 5.0      # == its weighted partisan
         # 40 rollcalls is short of the label gate: every score stands, none is named.
         assert all(m["independence_tier"] is None for m in data["members"])
-        # Weighted: 4 has 0.6 on rolls 31/32 and 1.0 on eight others; 5 has 0.6, then 1.0.
-        for i, cons_dev in ((4, 6.52), (5, 16.67)):
+        # Bipartisan weight: 4 has 0.6 on rolls 31/32 and 1.0 on eight others (9.2);
+        # 5 has 0.6, then 1.0 (9.6). Party-split weight is 30 for both.
+        for i, cons_dev, score in ((4, 6.52, 1.53), (5, 16.67, 4.04)):   # 0.6/39.2, 1.6/39.6
+            assert by_icpsr[i]["partisan_deviation_pct"] == 0.0
             assert by_icpsr[i]["consensus_deviation_pct"] == cons_dev
-            assert by_icpsr[i]["independence_score"] == 0.0, by_icpsr[i]
+            assert by_icpsr[i]["independence_score"] == score, by_icpsr[i]
+        # The drift chart pools the same votes: those 2.2 broken, of the caucus's 254.
+        assert data["trend"]["points"][-1]["house_dem"] == 0.87, data["trend"]["points"][-1]
 
         # ── the tier table ships with the data ───────────────────────────────
         # The site builds its legend, filter, axis and colours from this; if it
@@ -815,7 +824,7 @@ def main():
         # its meaning through a rename of the bands
         dist = data["summary"]["all"]["label_dist"]
         assert isinstance(dist, list) and len(dist) == len(tiers)
-        assert by_icpsr[12]["independence_score"] is None  # 30 votes, only 20 partisan: below the gate
+        assert by_icpsr[12]["independence_score"] == 0.0  # 20 party-split + 10 bipartisan: exactly the 30 a score needs
         assert sum(dist) == 0   # check_label_gate covers the counting
 
         # ── bill context joined onto dissents ─────────────────────────────────

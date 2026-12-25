@@ -21,6 +21,8 @@ function pct(v) {
 const tierColor = id => id == null ? "var(--muted)" : `var(--s${id})`;
 const tierName  = id => (TIERS[id] || {}).name ?? "—";
 // A score without a tier is one resting on too few votes to be named.
+// The score's denominator: every vote on legislation, whether the parties split or agreed.
+const legVotes = m => (m.partisan_votes || 0) + (m.consensus_votes || 0);
 const labelText = m => m && m.independence_score != null && m.independence_tier == null
   ? "Too few votes" : tierName(m && m.independence_tier);
 
@@ -66,7 +68,7 @@ function renderSummaryCards(summary) {
       .filter(m => m.chamber === c.chamber && m.caucus === c.caucus && m.independence_tier != null
         && !hasLeft(m))
       .sort((x, y) => y.independence_score - x.independence_score
-        || x.partisan_votes - y.partisan_votes);   // equal scores: more votes is the firmer record
+        || legVotes(x) - legVotes(y));   // equal scores: more votes is the firmer record
     const row = m => `
         <div class="dist-row">
           <div class="dist-row-dot" style="background:${tierColor(m.independence_tier)}"></div>
@@ -113,8 +115,8 @@ function filteredMembers(ignoreLabel) {
     return true;
   }).sort((a, b) => {
     // Consensus deviation is not comparable across chambers: the Senate's bucket is
-    // a procedural residue about a third the size of the House's suspension calendar,
-    // so one Senate defection is worth ~3x a House one. Sorting on it groups by chamber
+    // a procedural residue a fraction the size of the House's suspension calendar,
+    // so one Senate defection is worth several House ones. Sorting on it groups by chamber
     // first, which keeps the ranking meaningful inside each and never produces a
     // combined leaderboard. See the note under the table.
     if (sortCol === "consensus_deviation_pct" && a.chamber !== b.chamber)
@@ -297,18 +299,23 @@ async function renderDetail(icpsr) {
           pct(idx && idx.independence_score)}</div>
         <div class="stat-note"><span class="badge"><i class="badge-dot" style="background:${
           tierColor(idx && idx.independence_tier)}"></i>${esc(labelText(idx))
-          }</span> weighted, on ${idx && idx.partisan_votes || "—"} party-split votes on legislation</div>
+          }</span> weighted, on ${idx && legVotes(idx) || "—"} votes on legislation</div>
         <div class="stat-note">${esc(caucusRank(idx))}</div>
+      </div>
+      <div class="stat">
+        <div class="card-label">Party-split Dev.</div>
+        <div class="stat-val">${pct(idx && idx.partisan_deviation_pct)}</div>
+        <div class="stat-note">of ${idx && idx.partisan_votes || "—"} votes where the parties split · part of the score</div>
       </div>
       <div class="stat">
         <div class="card-label">Consensus Dev.</div>
         <div class="stat-val">${pct(idx && idx.consensus_deviation_pct)}</div>
-        <div class="stat-note">of ${idx && idx.consensus_votes || "—"} bipartisan votes · not in the score</div>
+        <div class="stat-note">of ${idx && idx.consensus_votes || "—"} votes where the parties agreed · part of the score</div>
       </div>${idx && idx.nomination_votes ? `
       <div class="stat">
         <div class="card-label">Nomination Dev.</div>
         <div class="stat-val">${pct(idx.nomination_deviation_pct)}</div>
-        <div class="stat-note">of ${idx.nomination_votes} party-split nomination votes · not in the score</div>
+        <div class="stat-note">of ${idx.nomination_votes} nomination votes · not in the score</div>
       </div>` : ""}
       <div class="stat">
         <div class="card-label">Dissenting Votes</div>
@@ -365,7 +372,7 @@ function renderTrend(trend) {
 
   document.getElementById("trend-grid").innerHTML = panels.join("");
   document.getElementById("trend-sub").textContent =
-    `Caucus defection on party-split legislation · trailing ${trend.window_days} days`;
+    `Caucus defection on legislation · trailing ${trend.window_days} days`;
   document.getElementById("trend").dataset.state = "ready";
   wireTrendHover();
 }
