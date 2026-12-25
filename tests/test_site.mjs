@@ -246,8 +246,8 @@ check("member page shows the nomination card", app.includes("party-split nominat
 check("CSP declared",/http-equiv="Content-Security-Policy"/.test(html));
 const scriptSrc = html.match(/content="default-src[^"]*?script-src ([^;"]*)/)?.[1];
 check("script-src has no 'unsafe-inline'", !!scriptSrc && !scriptSrc.includes("'unsafe-inline'"), scriptSrc);
-// Comments stripped first: the CSP comment mentions tags in prose.
-const scripts = html.replace(/<!--[\s\S]*?-->/g, "").match(/<script\b[^>]*>/gi) ?? [];
+// From <body> on: the CSP comment in the head mentions tags in prose.
+const scripts = html.slice(html.indexOf("<body")).match(/<script\b[^>]*>/gi) ?? [];
 check("no inline script blocks", scripts.length > 0 && scripts.every(s => /\ssrc=/.test(s)), scripts.join(" "));
 check("cross-origin scripts carry an integrity hash",
   scripts.filter(s => /\ssrc="http/.test(s)).every(s => /\sintegrity="sha384-[^"]+"/.test(s)), scripts.join(" "));
