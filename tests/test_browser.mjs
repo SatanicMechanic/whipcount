@@ -5,7 +5,7 @@
  *
  * test_site.mjs evaluates the page's functions against a stub DOM, which cannot
  * see anything the browser decides: whether the Content-Security-Policy blocks
- * the page's own inline script, whether a font 404s, whether init() throws on
+ * the page's own script, whether a font 404s, whether init() throws on
  * real data.json. Those are exactly the failures that ship silently, because the
  * weekly job publishes on a cron with nobody watching.
  *
@@ -76,11 +76,12 @@ function buildSite() {
     { VOTES_OFFLINE: "1", VOTES_CONGRESS: "119", VOTES_DATA_DIR: data,
       VOTES_OUT_DIR: site, VOTES_SCHEMA_REPORT: path.join(tmp, "drift.txt") });
   fs.copyFileSync(path.join(ROOT, "docs", "index.html"), path.join(site, "index.html"));
+  fs.copyFileSync(path.join(ROOT, "docs", "app.js"), path.join(site, "app.js"));
   fs.cpSync(path.join(ROOT, "docs", "fonts"), path.join(site, "fonts"), { recursive: true });
   return { tmp, site };
 }
 
-const MIME = { ".html": "text/html", ".json": "application/json",
+const MIME = { ".html": "text/html", ".js": "text/javascript", ".json": "application/json",
                ".woff2": "font/woff2", ".svg": "image/svg+xml", ".css": "text/css" };
 
 function serve(dir) {
