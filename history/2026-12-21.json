@@ -1,0 +1,111 @@
+{
+  "date": "2026-12-21",
+  "congress": 119,
+  "summary": {
+    "all": {
+      "count": 547,
+      "avg_independence": 1.72,
+      "min_independence": 0.0,
+      "max_independence": 29.9,
+      "avg_missed_pct": 3.44,
+      "label_dist": [
+        231,
+        164,
+        95,
+        39,
+        13,
+        5
+      ]
+    },
+    "house": {
+      "count": 443,
+      "avg_independence": 1.74,
+      "min_independence": 0.0,
+      "max_independence": 29.9,
+      "avg_missed_pct": 3.5,
+      "label_dist": [
+        178,
+        144,
+        76,
+        32,
+        8,
+        5
+      ]
+    },
+    "senate": {
+      "count": 104,
+      "avg_independence": 1.63,
+      "min_independence": 0.0,
+      "max_independence": 14.38,
+      "avg_missed_pct": 3.18,
+      "label_dist": [
+        53,
+        20,
+        19,
+        7,
+        5,
+        0
+      ]
+    },
+    "house_dem": {
+      "count": 220,
+      "avg_independence": 2.15,
+      "min_independence": 0.0,
+      "max_independence": 29.9,
+      "avg_missed_pct": 3.46,
+      "label_dist": [
+        101,
+        54,
+        31,
+        23,
+        6,
+        5
+      ]
+    },
+    "house_rep": {
+      "count": 223,
+      "avg_independence": 1.35,
+      "min_independence": 0.0,
+      "max_independence": 19.52,
+      "avg_missed_pct": 3.54,
+      "label_dist": [
+        77,
+        90,
+        45,
+        9,
+        2,
+        0
+      ]
+    },
+    "senate_dem": {
+      "count": 48,
+      "avg_independence": 2.18,
+      "min_independence": 0.0,
+      "max_independence": 14.16,
+      "avg_missed_pct": 3.44,
+      "label_dist": [
+        14,
+        12,
+        14,
+        6,
+        2,
+        0
+      ]
+    },
+    "senate_rep": {
+      "count": 56,
+      "avg_independence": 1.16,
+      "min_independence": 0.0,
+      "max_independence": 14.38,
+      "avg_missed_pct": 2.97,
+      "label_dist": [
+        39,
+        8,
+        5,
+        1,
+        3,
+        0
+      ]
+    }
+  }
+}
